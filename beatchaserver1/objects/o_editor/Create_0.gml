@@ -6,11 +6,11 @@
 // every wall has its own outline/base 1/base 2/base 3 colours. two modes:
 //   PLACE  - left mouse paints walls, right mouse erases. new walls get the picker's colours
 //   SELECT - left click / drag a box to select walls (shift adds to the selection), right click
-//            clears it. the picker then edits the selected walls' colours. GROUP opens the group
-//            list (like "save to playlist"): tick a group to move the selection into it, untick to
-//            take it back out, "+ New group" makes one. double-click a group's name to rename it.
-//            grouped walls share one set of colours (clicking any member selects the whole group).
-//            UNGROUP turns the selection back into individuals.
+//            clears it. the picker then edits the selected walls' colours. the group list at the
+//            bottom of the panel works like "save to playlist": tick a group to move the selection
+//            into it, untick to take it back out, "+ New group" makes one. double-click a group's
+//            name to rename it. grouped walls share one set of colours (clicking any member selects
+//            the whole group). UNGROUP turns the selection back into individuals.
 // see the EDITOR_* macros in scr_config.gml.
 
 // disable bilinear filtering so pixel art stays crisp when the viewport is scaled
@@ -90,24 +90,32 @@ scroll_y = 0;
 map_width     = EDITOR_MAP_COLUMNS * EDITOR_TILE_SIZE;
 map_height    = EDITOR_MAP_ROWS * EDITOR_TILE_SIZE;
 palette_x     = map_width + 8;
-palette_y     = 20;
+palette_y     = 12;
+panel_right   = display_get_gui_width() - 6; // right edge of the panel's contents
 
-// mode buttons + group buttons, under the palette (text buttons, see button_hit)
-mode_y          = 40;
-group_y         = 58;
-button_spacing  = 64;
+// mode buttons, under the palette (text buttons, see button_hit)
+mode_y          = 32;
+button_spacing  = 40;
 
 // colour picker, under those
-swatch_y        = 92;
-swatch_spacing  = 32;
+swatch_y        = 46;
+swatch_size     = 10;
+swatch_spacing  = 16;
 selected_color  = 0;  // which colour slot (outline / base 1-3) the sliders are editing
-slider_x        = palette_x + 14;
-slider_y        = 134; // R, then G and B below it
-slider_spacing  = 18;
-slider_width    = 96;
-slider_height   = 8;
+slider_x        = palette_x + 8;
+slider_y        = 70; // R, then G and B below it
+slider_spacing  = 9;
+slider_width    = 100;
+slider_height   = 5;
 dragging_slider = -1;  // 0/1/2 = R/G/B while the mouse is held on one
-reset_y         = 204;
+reset_y         = 96;
+
+// group list (SELECT mode), fills the rest of the panel: one row per group, then "+ New group"
+groups_y        = 108; // "GROUPS" header + UNGROUP button
+list_y          = 118; // first group row
+list_row_h      = 10;
+list_rows       = (display_get_gui_height() - list_y - list_row_h - 2) div list_row_h; // group rows visible at once
+list_scroll     = 0;   // index of the first group row shown
 
 hover_cx = -1;
 hover_cy = -1;
@@ -297,19 +305,6 @@ ungroup_selection = function()
     }
 };
 
-// --- group list popup (GROUP button, SELECT mode) ---
-// a box over the middle of the screen: one row per group (checkbox + name), then "+ New group".
-// scrolls with the mouse wheel if there are more groups than fit. click outside it or ESC to close
-popup_open      = false;
-popup_w         = 200;
-popup_x         = (display_get_gui_width() - popup_w) div 2;
-popup_y         = 24;
-popup_row_h     = 18;
-popup_rows      = 7;   // group rows visible at once
-popup_header_h  = 20;
-popup_h         = popup_header_h + (popup_rows + 1) * popup_row_h + 4; // +1 row for "+ New group"
-popup_scroll    = 0;   // index of the first group row shown
-
 // renaming: double-click a group's name. typing goes through keyboard_string
 rename_group     = -1; // group being renamed, or -1
 last_click_group = -1; // for spotting double-clicks on a name
@@ -323,10 +318,18 @@ rename_commit = function()
     rename_group = -1;
 };
 
-// true if the mouse is over a text button drawn at (_x, _y)
+// all panel text is drawn at EDITOR_UI_TEXT_SCALE (the GUI layer is scaled straight to the window,
+// so the shrunk font still comes out crisp)
+ui_text = function(_x, _y, _text)
+{
+    draw_text_transformed(_x, _y, _text, EDITOR_UI_TEXT_SCALE, EDITOR_UI_TEXT_SCALE, 0);
+};
+
+// true if the mouse is over a text button drawn with ui_text at (_x, _y)
 button_hit = function(_mx, _my, _x, _y, _text)
 {
-    return point_in_rectangle(_mx, _my, _x, _y, _x + string_width(_text), _y + string_height(_text));
+    return point_in_rectangle(_mx, _my, _x, _y,
+        _x + string_width(_text) * EDITOR_UI_TEXT_SCALE, _y + string_height(_text) * EDITOR_UI_TEXT_SCALE);
 };
 
 color_to_hex = function(_c)

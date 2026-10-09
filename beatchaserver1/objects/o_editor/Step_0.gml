@@ -2,63 +2,14 @@ var _mx = device_mouse_x_to_gui(0);
 var _my = device_mouse_y_to_gui(0);
 var _pressed = mouse_check_button_pressed(mb_left);
 
-// --- group list popup: while it's open it takes all the input ---
-if (popup_open)
+// --- renaming a group: while typing, nothing else reacts (so W/S don't scroll, ESC doesn't leave) ---
+if (rename_group >= 0)
 {
     hover_cx = -1;
     hover_cy = -1;
-
-    // typing a new name
-    if (rename_group >= 0)
-    {
-        if (string_length(keyboard_string) > EDITOR_GROUP_NAME_MAX) keyboard_string = string_copy(keyboard_string, 1, EDITOR_GROUP_NAME_MAX);
-        if (keyboard_check_pressed(vk_enter) || _pressed) rename_commit(); // clicking anywhere also confirms
-        if (keyboard_check_pressed(vk_escape)) rename_group = -1; // cancel, keep the old name
-        exit;
-    }
-
-    if (keyboard_check_pressed(vk_escape)) { popup_open = false; exit; }
-
-    var _count = array_length(global.editor_groups);
-    popup_scroll = clamp(popup_scroll + mouse_wheel_down() - mouse_wheel_up(), 0, max(0, _count - popup_rows));
-
-    if (_pressed)
-    {
-        // click outside closes it
-        if (!point_in_rectangle(_mx, _my, popup_x, popup_y, popup_x + popup_w, popup_y + popup_h)) { popup_open = false; exit; }
-
-        var _row = floor((_my - popup_y - popup_header_h) / popup_row_h);
-        var _shown = min(popup_rows, _count - popup_scroll);
-
-        if (_row >= 0 && _row < _shown)
-        {
-            var _group = popup_scroll + _row;
-
-            if (_mx < popup_x + 20)
-            {
-                // checkbox: tick moves the whole selection in, untick takes it out
-                if (group_membership(_group) == 2) remove_selection_from_group(_group);
-                else                               add_selection_to_group(_group);
-            }
-            else if (last_click_group == _group && current_time - last_click_time < EDITOR_DOUBLE_CLICK_MS)
-            {
-                // double-click on the name: rename
-                rename_group   = _group;
-                keyboard_string = global.editor_groups[_group].name;
-                last_click_group = -1;
-            }
-            else
-            {
-                last_click_group = _group;
-                last_click_time  = current_time;
-            }
-        }
-        else if (_row == _shown)
-        {
-            new_group_from_selection();
-            popup_scroll = max(0, array_length(global.editor_groups) - popup_rows); // show the new one
-        }
-    }
+    if (string_length(keyboard_string) > EDITOR_GROUP_NAME_MAX) keyboard_string = string_copy(keyboard_string, 1, EDITOR_GROUP_NAME_MAX);
+    if (keyboard_check_pressed(vk_enter) || _pressed) rename_commit(); // clicking anywhere also confirms
+    if (keyboard_check_pressed(vk_escape)) rename_group = -1;          // cancel, keep the old name
     exit;
 }
 
@@ -76,8 +27,18 @@ if (_new_mode != mode)
     box_dragging = false;
 }
 
-// --- scroll the map ---
-var _scroll = (mouse_wheel_down() - mouse_wheel_up()) * EDITOR_SCROLL_SPEED;
+// --- scroll the map (or the group list, if the mouse is over it) ---
+var _wheel = mouse_wheel_down() - mouse_wheel_up();
+var _over_list = (mode == EDITOR_MODE_SELECT && _mx >= map_width && _my >= list_y);
+var _group_count = array_length(global.editor_groups);
+
+if (_over_list)
+{
+    list_scroll = clamp(list_scroll + _wheel, 0, max(0, _group_count - list_rows));
+    _wheel = 0;
+}
+
+var _scroll = _wheel * EDITOR_SCROLL_SPEED;
 if (keyboard_check(ord("S")) || keyboard_check(vk_down)) _scroll += EDITOR_SCROLL_SPEED / 4;
 if (keyboard_check(ord("W")) || keyboard_check(vk_up))   _scroll -= EDITOR_SCROLL_SPEED / 4;
 scroll_y = clamp(scroll_y + _scroll, 0, max(0, map_height - display_get_gui_height()));
@@ -145,14 +106,46 @@ else
 
     if (_over_map && mouse_check_button_pressed(mb_right)) select_clear();
 
-    if (_pressed && sel_count > 0 && button_hit(_mx, _my, palette_x, group_y, "GROUP"))
+    if (_pressed && button_hit(_mx, _my, panel_right - string_width("UNGROUP") * EDITOR_UI_TEXT_SCALE, groups_y, "UNGROUP")) ungroup_selection();
+
+    // group list (like "save to playlist")
+    if (_pressed && _over_list)
     {
-        popup_open       = true;
-        box_dragging     = false;
-        last_click_group = -1;
-        exit;
+        var _row   = floor((_my - list_y) / list_row_h);
+        var _shown = min(list_rows, _group_count - list_scroll);
+
+        if (_row >= 0 && _row < _shown)
+        {
+            var _group = list_scroll + _row;
+
+            if (_mx < palette_x + 10)
+            {
+                // checkbox: tick moves the whole selection in, untick takes it out
+                if (sel_count > 0)
+                {
+                    if (group_membership(_group) == 2) remove_selection_from_group(_group);
+                    else                               add_selection_to_group(_group);
+                }
+            }
+            else if (last_click_group == _group && current_time - last_click_time < EDITOR_DOUBLE_CLICK_MS)
+            {
+                // double-click on the name: rename
+                rename_group     = _group;
+                keyboard_string  = global.editor_groups[_group].name;
+                last_click_group = -1;
+            }
+            else
+            {
+                last_click_group = _group;
+                last_click_time  = current_time;
+            }
+        }
+        else if (_row == _shown)
+        {
+            new_group_from_selection();
+            list_scroll = max(0, array_length(global.editor_groups) - list_rows); // show the new one
+        }
     }
-    if (_pressed && button_hit(_mx, _my, palette_x + button_spacing, group_y, "UNGROUP")) ungroup_selection();
 }
 
 // --- pick a wall style from the palette ---
@@ -180,7 +173,7 @@ if (_pressed)
     for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
     {
         var _sx = palette_x + i * swatch_spacing;
-        if (point_in_rectangle(_mx, _my, _sx, swatch_y, _sx + EDITOR_TILE_SIZE - 1, swatch_y + EDITOR_TILE_SIZE - 1))
+        if (point_in_rectangle(_mx, _my, _sx, swatch_y, _sx + swatch_size - 1, swatch_y + swatch_size - 1))
         {
             selected_color = i;
         }
@@ -188,11 +181,11 @@ if (_pressed)
 
     if (!is_undefined(_colors))
     {
-        // grab a slider (hit area is a bit taller than the bar so it's easy to click)
+        // grab a slider (hit area is a little bigger than the bar so it's easy to click)
         for (var i = 0; i < 3; i++)
         {
             var _by = slider_y + i * slider_spacing;
-            if (point_in_rectangle(_mx, _my, slider_x - 2, _by - 4, slider_x + slider_width + 2, _by + slider_height + 4))
+            if (point_in_rectangle(_mx, _my, slider_x - 2, _by - 2, slider_x + slider_width + 2, _by + slider_height + 1))
             {
                 dragging_slider = i;
             }

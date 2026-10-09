@@ -251,6 +251,7 @@ function ease_out_elastic(t)
 #macro EDITOR_MODE_SELECT 1
 #macro EDITOR_DOUBLE_CLICK_MS 400     // max ms between clicks on a group name to start renaming it
 #macro EDITOR_GROUP_NAME_MAX  16      // max characters in a group name
+#macro EDITOR_UI_TEXT_SCALE  0.5     // size of the editor panel's text (1 = the default font's size)
 
 // --- level editor colours (see o_editor, sh_tile_recolor) ---
 // default_tiles is drawn in exactly these 4 colours. the editor swaps each one for a colour the
