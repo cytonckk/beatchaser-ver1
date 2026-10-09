@@ -247,6 +247,8 @@ function ease_out_elastic(t)
 #macro EDITOR_BORDER_COL_LEFT         8 // repeated down the left side
 #macro EDITOR_WALL_TILE_ROWS [4, 5]
 #macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
+#macro EDITOR_MODE_PLACE  0           // editor modes (see o_editor)
+#macro EDITOR_MODE_SELECT 1
 
 // --- level editor colours (see o_editor, sh_tile_recolor) ---
 // default_tiles is drawn in exactly these 4 colours. the editor swaps each one for a colour the

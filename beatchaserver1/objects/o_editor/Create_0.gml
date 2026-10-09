@@ -1,8 +1,15 @@
 // --- level editor ---
-// left side: the map, scrolls vertically. right side: the wall tile palette, then the colour
-// picker (click a swatch, drag its R/G/B sliders - the tiles are recoloured by sh_tile_recolor).
-// left mouse paints the selected tile, right mouse erases, mouse wheel / W S scrolls, ESC goes
-// back to the menu. see the EDITOR_* macros in scr_config.gml.
+// left side: the map, scrolls vertically. right side: the wall tile palette, the mode buttons,
+// then the colour picker (click a swatch, drag its R/G/B sliders - the tiles are recoloured by
+// sh_tile_recolor). mouse wheel / W S scrolls, TAB switches mode, ESC goes back to the menu.
+//
+// every wall has its own outline/base 1/base 2/base 3 colours. two modes:
+//   PLACE  - left mouse paints walls, right mouse erases. new walls get the picker's colours
+//   SELECT - left click / drag a box to select walls (shift adds to the selection), right click
+//            clears it. the picker then edits the selected walls' colours. GROUP makes the
+//            selection share one set of colours (clicking any member selects the whole group),
+//            UNGROUP turns them back into individuals.
+// see the EDITOR_* macros in scr_config.gml.
 
 // disable bilinear filtering so pixel art stays crisp when the viewport is scaled
 gpu_set_texfilter(false);
@@ -39,11 +46,40 @@ for (var i = 0; i < array_length(_wall_rows); i++)
     });
 }
 
-// player's colours (outline, base 1, base 2, base 3), also kept for the session like the map
+// colours are [outline, base 1, base 2, base 3]. all of this is kept for the session like the map:
+//   editor_colors      - the brush: what newly placed walls start with (edited in PLACE mode)
+//   editor_cell_colors - each wall's own colours, or -1 for empty cells
+//   editor_cell_group  - index into editor_groups if the wall is in a group, else -1. a grouped
+//                        wall uses its group's colours instead of its own
+//   editor_groups      - one colour array per group
 if (!variable_global_exists("editor_colors"))
 {
     global.editor_colors = EDITOR_DEFAULT_COLORS;
 }
+if (!variable_global_exists("editor_cell_colors"))
+{
+    global.editor_cell_colors = array_create(EDITOR_MAP_COLUMNS);
+    global.editor_cell_group  = array_create(EDITOR_MAP_COLUMNS);
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        global.editor_cell_colors[_cx] = array_create(EDITOR_MAP_ROWS, -1);
+        global.editor_cell_group[_cx]  = array_create(EDITOR_MAP_ROWS, -1);
+    }
+    global.editor_groups = [];
+}
+
+// PLACE or SELECT (see the top of this file)
+mode = EDITOR_MODE_PLACE;
+
+// selection (SELECT mode): sel[cx][cy] is true for selected walls. sel_primary is the wall whose
+// colours the picker shows when several are selected
+sel = array_create(EDITOR_MAP_COLUMNS);
+for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++) sel[_cx] = array_create(EDITOR_MAP_ROWS, false);
+sel_count   = 0;
+sel_primary = [-1, -1];
+box_dragging = false; // true while dragging out a selection box
+box_start    = [0, 0]; // cell the box drag started on
+box_end      = [0, 0];
 
 selected = palette[0].tile;
 scroll_y = 0;
@@ -54,10 +90,15 @@ map_height    = EDITOR_MAP_ROWS * EDITOR_TILE_SIZE;
 palette_x     = map_width + 8;
 palette_y     = 20;
 
-// colour picker, under the palette
+// mode buttons + group buttons, under the palette (text buttons, see button_hit)
+mode_y          = 40;
+group_y         = 58;
+button_spacing  = 64;
+
+// colour picker, under those
 swatch_y        = 92;
 swatch_spacing  = 32;
-selected_color  = 0;  // which of global.editor_colors the sliders are editing
+selected_color  = 0;  // which colour slot (outline / base 1-3) the sliders are editing
 slider_x        = palette_x + 14;
 slider_y        = 134; // R, then G and B below it
 slider_spacing  = 18;
@@ -74,18 +115,152 @@ u_base1   = shader_get_uniform(sh_tile_recolor, "u_base1");
 u_base2   = shader_get_uniform(sh_tile_recolor, "u_base2");
 u_base3   = shader_get_uniform(sh_tile_recolor, "u_base3");
 
-// sets sh_tile_recolor with the player's colours - everything drawn from the tileset until
-// shader_reset() comes out recoloured. only draw sprites while it's set: plain shapes and text
-// would get recoloured too (they sample a white texture, which counts as the outline colour)
-recolor_begin = function()
+// sh_tile_recolor must already be set (shader_set). sets which colours the next tiles drawn get.
+// only draw sprites while the shader is set: plain shapes and text would get recoloured too
+// (they sample a white texture, which counts as the outline colour)
+recolor_apply = function(_colors)
 {
-    shader_set(sh_tile_recolor);
     var _uniforms = [u_outline, u_base1, u_base2, u_base3];
     for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
     {
-        var _c = global.editor_colors[i];
+        var _c = _colors[i];
         shader_set_uniform_f(_uniforms[i], colour_get_red(_c) / 255, colour_get_green(_c) / 255, colour_get_blue(_c) / 255);
     }
+};
+
+copy_colors = function(_colors)
+{
+    return [_colors[0], _colors[1], _colors[2], _colors[3]];
+};
+
+// the colours a wall is drawn with: its group's if it has one, otherwise its own
+cell_colors_at = function(_cx, _cy)
+{
+    var _group = global.editor_cell_group[_cx][_cy];
+    if (_group >= 0) return global.editor_groups[_group];
+    var _own = global.editor_cell_colors[_cx][_cy];
+    return is_array(_own) ? _own : EDITOR_DEFAULT_COLORS;
+};
+
+// what the colour picker shows and edits: the brush in PLACE mode, the primary selected wall in
+// SELECT mode (undefined if nothing is selected)
+picker_colors = function()
+{
+    if (mode == EDITOR_MODE_PLACE) return global.editor_colors;
+    if (sel_count <= 0) return undefined;
+    return cell_colors_at(sel_primary[0], sel_primary[1]);
+};
+
+// sets one colour slot to _color on everything the picker is editing. in SELECT mode that's every
+// selected wall - grouped walls change their group, so the rest of the group follows
+picker_set = function(_slot, _color)
+{
+    if (mode == EDITOR_MODE_PLACE) { global.editor_colors[_slot] = _color; return; }
+
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        {
+            if (!sel[_cx][_cy]) continue;
+            var _group = global.editor_cell_group[_cx][_cy];
+            if (_group >= 0)
+            {
+                global.editor_groups[_group][_slot] = _color;
+            }
+            else
+            {
+                if (!is_array(global.editor_cell_colors[_cx][_cy])) global.editor_cell_colors[_cx][_cy] = EDITOR_DEFAULT_COLORS;
+                global.editor_cell_colors[_cx][_cy][_slot] = _color;
+            }
+        }
+    }
+};
+
+// --- selection (SELECT mode) ---
+select_clear = function()
+{
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++) sel[_cx][_cy] = false;
+    }
+    sel_count   = 0;
+    sel_primary = [-1, -1];
+};
+
+select_cell = function(_cx, _cy)
+{
+    if (!is_wall_at(_cx, _cy) || sel[_cx][_cy]) return;
+    sel[_cx][_cy] = true;
+    sel_count++;
+    if (sel_primary[0] < 0) sel_primary = [_cx, _cy];
+};
+
+select_cell_remove = function(_cx, _cy)
+{
+    if (!sel[_cx][_cy]) return;
+    sel[_cx][_cy] = false;
+    sel_count--;
+
+    // primary got removed - hand it to any other selected wall
+    if (sel_primary[0] == _cx && sel_primary[1] == _cy)
+    {
+        sel_primary = [-1, -1];
+        for (var _x = 0; _x < EDITOR_MAP_COLUMNS && sel_primary[0] < 0; _x++)
+        {
+            for (var _y = 0; _y < EDITOR_MAP_ROWS; _y++)
+            {
+                if (sel[_x][_y]) { sel_primary = [_x, _y]; break; }
+            }
+        }
+    }
+};
+
+select_group = function(_group)
+{
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        {
+            if (global.editor_cell_group[_cx][_cy] == _group) select_cell(_cx, _cy);
+        }
+    }
+};
+
+// puts every selected wall into one new group. the group starts with the primary wall's colours
+group_selection = function()
+{
+    if (sel_count <= 0) return;
+
+    var _group = array_length(global.editor_groups);
+    array_push(global.editor_groups, copy_colors(cell_colors_at(sel_primary[0], sel_primary[1])));
+
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        {
+            if (sel[_cx][_cy]) global.editor_cell_group[_cx][_cy] = _group;
+        }
+    }
+};
+
+// takes every selected wall out of its group. each keeps the group's colours as its own
+ungroup_selection = function()
+{
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        {
+            if (!sel[_cx][_cy] || global.editor_cell_group[_cx][_cy] < 0) continue;
+            global.editor_cell_colors[_cx][_cy] = copy_colors(cell_colors_at(_cx, _cy));
+            global.editor_cell_group[_cx][_cy]  = -1;
+        }
+    }
+};
+
+// true if the mouse is over a text button drawn at (_x, _y)
+button_hit = function(_mx, _my, _x, _y, _text)
+{
+    return point_in_rectangle(_mx, _my, _x, _y, _x + string_width(_text), _y + string_height(_text));
 };
 
 color_to_hex = function(_c)
@@ -154,6 +329,12 @@ set_wall = function(_cx, _cy, _tile)
     if (_new < 0 ? (_old < 0) : (_old >= 0 && _old div sheet_columns == _new div sheet_columns)) return;
 
     global.editor_map[_cx][_cy] = _new;
+
+    // a new wall (or a restyled one) is its own individual with the brush colours
+    global.editor_cell_group[_cx][_cy]  = -1;
+    global.editor_cell_colors[_cx][_cy] = (_new < 0) ? -1 : copy_colors(global.editor_colors);
+    if (_new < 0) select_cell_remove(_cx, _cy);
+
     autotile_cell(_cx, _cy);
     autotile_cell(_cx - 1, _cy);
     autotile_cell(_cx + 1, _cy);

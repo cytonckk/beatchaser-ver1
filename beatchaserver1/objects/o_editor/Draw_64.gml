@@ -1,25 +1,38 @@
 var _size  = EDITOR_TILE_SIZE;
 var _gui_h = display_get_gui_height();
 var _sy    = round(scroll_y);
+var _defaults = EDITOR_DEFAULT_COLORS;
 
 // --- map (only the rows on screen) ---
 var _first_row = max(0, _sy div _size);
 var _last_row  = min(EDITOR_MAP_ROWS - 1, (_sy + _gui_h) div _size);
 
-// tiles first, recoloured...
-recolor_begin();
+// tiles first, each recoloured with its own colours (the border always uses the defaults)...
+shader_set(sh_tile_recolor);
 for (var _cy = _first_row; _cy <= _last_row; _cy++)
 {
     for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
     {
-        var _tile = is_border_cell(_cx, _cy) ? border_tile_at(_cx, _cy) : global.editor_map[_cx][_cy];
-        if (_tile >= 0) draw_sheet_tile(_tile, _cx * _size, _cy * _size - _sy);
+        var _tile;
+        if (is_border_cell(_cx, _cy))
+        {
+            _tile = border_tile_at(_cx, _cy);
+            recolor_apply(_defaults);
+        }
+        else
+        {
+            _tile = global.editor_map[_cx][_cy];
+            if (_tile < 0) continue;
+            recolor_apply(cell_colors_at(_cx, _cy));
+        }
+        draw_sheet_tile(_tile, _cx * _size, _cy * _size - _sy);
     }
 }
 
-// hover preview: ghost of the selected tile
-if (hover_cx >= 0)
+// PLACE mode hover preview: ghost of the selected style in the brush colours
+if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
 {
+    recolor_apply(global.editor_colors);
     var _left = (selected mod sheet_columns) * _size;
     var _top  = (selected div sheet_columns) * _size;
     draw_sprite_part_ext(EDITOR_TILESET, 0, _left, _top, _size, _size, hover_cx * _size, hover_cy * _size - _sy, 1, 1, c_white, 0.5);
@@ -41,6 +54,31 @@ for (var _cy = _first_row; _cy <= _last_row; _cy++)
 }
 draw_set_alpha(1);
 
+// selected walls
+for (var _cy = _first_row; _cy <= _last_row; _cy++)
+{
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        if (!sel[_cx][_cy]) continue;
+        var _x = _cx * _size;
+        var _y = _cy * _size - _sy;
+        draw_rectangle_color(_x, _y, _x + _size - 1, _y + _size - 1, c_aqua, c_aqua, c_aqua, c_aqua, true);
+    }
+}
+
+// selection box being dragged
+if (box_dragging)
+{
+    var _x1 = min(box_start[0], box_end[0]) * _size;
+    var _y1 = min(box_start[1], box_end[1]) * _size - _sy;
+    var _x2 = (max(box_start[0], box_end[0]) + 1) * _size - 1;
+    var _y2 = (max(box_start[1], box_end[1]) + 1) * _size - 1 - _sy;
+    draw_set_alpha(0.25);
+    draw_rectangle_color(_x1, _y1, _x2, _y2, c_aqua, c_aqua, c_aqua, c_aqua, false);
+    draw_set_alpha(1);
+    draw_rectangle_color(_x1, _y1, _x2, _y2, c_aqua, c_aqua, c_aqua, c_aqua, true);
+}
+
 if (hover_cx >= 0)
 {
     var _hx = hover_cx * _size;
@@ -57,7 +95,8 @@ draw_line(map_width, 0, map_width, _gui_h);
 draw_set_color(c_white);
 draw_text(palette_x, 2, "WALLS");
 
-recolor_begin();
+shader_set(sh_tile_recolor);
+recolor_apply(global.editor_colors);
 for (var i = 0; i < array_length(palette); i++)
 {
     var _p = palette[i];
@@ -74,12 +113,31 @@ for (var i = 0; i < array_length(palette); i++)
     draw_rectangle_color(_px, _py, _px + _size - 1, _py + _size - 1, c_yellow, c_yellow, c_yellow, c_yellow, true);
 }
 
+// mode buttons, and the group buttons in SELECT mode
+draw_set_color((mode == EDITOR_MODE_PLACE) ? c_yellow : c_gray);
+draw_text(palette_x, mode_y, "PLACE");
+draw_set_color((mode == EDITOR_MODE_SELECT) ? c_yellow : c_gray);
+draw_text(palette_x + button_spacing, mode_y, "SELECT");
+
+if (mode == EDITOR_MODE_SELECT)
+{
+    draw_set_color((sel_count > 0) ? c_white : c_dkgray);
+    draw_text(palette_x, group_y, "GROUP");
+    draw_text(palette_x + button_spacing, group_y, "UNGROUP");
+}
+
 // --- colour picker ---
+// shows the brush in PLACE mode, the primary selected wall in SELECT mode (greyed out if nothing is selected)
+var _colors  = picker_colors();
+var _enabled = (!is_undefined(_colors));
+if (!_enabled) _colors = _defaults;
+
 var _names = EDITOR_COLOR_NAMES;
+draw_set_alpha(_enabled ? 1 : 0.3);
 for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
 {
     var _sx = palette_x + i * swatch_spacing;
-    var _c  = global.editor_colors[i];
+    var _c  = _colors[i];
     draw_rectangle_color(_sx, swatch_y, _sx + _size - 1, swatch_y + _size - 1, _c, _c, _c, _c, false);
 
     var _frame = (i == selected_color) ? c_yellow : c_dkgray;
@@ -89,7 +147,7 @@ for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
     draw_text(_sx, swatch_y + _size + 2, _names[i]);
 }
 
-var _sel   = global.editor_colors[selected_color];
+var _sel   = _colors[selected_color];
 var _rgb   = [colour_get_red(_sel), colour_get_green(_sel), colour_get_blue(_sel)];
 var _label = ["R", "G", "B"];
 var _tint  = [c_red, c_lime, c_blue];
@@ -114,3 +172,4 @@ draw_set_color(c_gray);
 draw_text(palette_x + 64, reset_y, color_to_hex(_sel));
 draw_set_color(c_white);
 draw_text(palette_x, reset_y, "RESET");
+draw_set_alpha(1);
