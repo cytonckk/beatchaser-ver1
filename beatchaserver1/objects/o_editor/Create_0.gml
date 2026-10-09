@@ -1,12 +1,13 @@
 // --- level editor ---
 // left side: the map, scrolls vertically. right side: the wall tile palette, the mode buttons,
 // then the colour picker (click a swatch, drag its R/G/B sliders - the tiles are recoloured by
-// sh_tile_recolor). mouse wheel / W S scrolls, TAB switches mode, ESC goes back to the menu.
+// sh_tile_recolor). mouse wheel / W S (or the arrow keys) scrolls, Q switches mode, ESC goes back to the menu.
 //
 // every wall has its own outline/base 1/base 2/base 3 colours. two modes:
 //   PLACE  - left mouse paints walls, right mouse erases. new walls get the picker's colours
 //   SELECT - left click / drag a box to select walls (shift adds to the selection), right click
-//            clears it. the picker then edits the selected walls' colours. the group list at the
+//            clears it. WASD moves the selected walls one cell (only if every one of them lands on
+//            an empty cell or a cell another selected wall is leaving). the picker then edits the selected walls' colours. the group list at the
 //            bottom of the panel works like "save to playlist": tick a group to move the selection
 //            into it, untick to take it back out, "+ New group" makes one. double-click a group's
 //            name to rename it. grouped walls share one set of colours (clicking any member selects
@@ -234,6 +235,65 @@ select_group = function(_group)
             if (global.editor_cell_group[_cx][_cy] == _group) select_cell(_cx, _cy);
         }
     }
+};
+
+// shifts every selected wall by (_dx, _dy) cells, keeping its style, colours and group. does
+// nothing unless the whole selection can move: each wall has to land inside the map, off the
+// border, on a cell that's empty or being vacated by another selected wall
+move_selection = function(_dx, _dy)
+{
+    if (sel_count <= 0) return false;
+
+    var _moving = [];
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        {
+            if (!sel[_cx][_cy]) continue;
+
+            var _tx = _cx + _dx;
+            var _ty = _cy + _dy;
+            if (_tx < 0 || _ty < 0 || _tx >= EDITOR_MAP_COLUMNS || _ty >= EDITOR_MAP_ROWS) return false;
+            if (is_border_cell(_tx, _ty)) return false;
+            if (global.editor_map[_tx][_ty] >= 0 && !sel[_tx][_ty]) return false;
+
+            array_push(_moving, {
+                x      : _cx,
+                y      : _cy,
+                tile   : global.editor_map[_cx][_cy],
+                colors : global.editor_cell_colors[_cx][_cy],
+                group  : global.editor_cell_group[_cx][_cy],
+            });
+        }
+    }
+
+    // lift everything first, then put it down, so walls moving into each other's old cells don't clash
+    for (var i = 0; i < array_length(_moving); i++)
+    {
+        var _m = _moving[i];
+        global.editor_map[_m.x][_m.y]         = -1;
+        global.editor_cell_colors[_m.x][_m.y] = -1;
+        global.editor_cell_group[_m.x][_m.y]  = -1;
+        sel[_m.x][_m.y] = false;
+    }
+    for (var i = 0; i < array_length(_moving); i++)
+    {
+        var _m  = _moving[i];
+        var _tx = _m.x + _dx;
+        var _ty = _m.y + _dy;
+        global.editor_map[_tx][_ty]         = _m.tile;
+        global.editor_cell_colors[_tx][_ty] = _m.colors;
+        global.editor_cell_group[_tx][_ty]  = _m.group;
+        sel[_tx][_ty] = true;
+    }
+    sel_primary = [sel_primary[0] + _dx, sel_primary[1] + _dy];
+
+    // connections changed both where the walls left and where they landed - just re-tile everything
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++) autotile_cell(_cx, _cy);
+    }
+    return true;
 };
 
 // how much of the selection is in _group: 0 = none of it, 1 = some, 2 = all (the checkbox state)

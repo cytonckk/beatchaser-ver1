@@ -15,9 +15,9 @@ if (rename_group >= 0)
 
 if (keyboard_check_pressed(vk_escape)) { room_goto(rm_menu); exit; }
 
-// --- switch mode (TAB or the PLACE / SELECT buttons) ---
+// --- switch mode (Q or the PLACE / SELECT buttons) ---
 var _new_mode = mode;
-if (keyboard_check_pressed(vk_tab)) _new_mode = (mode == EDITOR_MODE_PLACE) ? EDITOR_MODE_SELECT : EDITOR_MODE_PLACE;
+if (keyboard_check_pressed(ord("Q"))) _new_mode = (mode == EDITOR_MODE_PLACE) ? EDITOR_MODE_SELECT : EDITOR_MODE_PLACE;
 if (_pressed && button_hit(_mx, _my, palette_x, mode_y, "PLACE"))                   _new_mode = EDITOR_MODE_PLACE;
 if (_pressed && button_hit(_mx, _my, palette_x + button_spacing, mode_y, "SELECT")) _new_mode = EDITOR_MODE_SELECT;
 
@@ -39,8 +39,18 @@ if (_over_list)
 }
 
 var _scroll = _wheel * EDITOR_SCROLL_SPEED;
-if (keyboard_check(ord("S")) || keyboard_check(vk_down)) _scroll += EDITOR_SCROLL_SPEED / 4;
-if (keyboard_check(ord("W")) || keyboard_check(vk_up))   _scroll -= EDITOR_SCROLL_SPEED / 4;
+// W/S scroll too, except in SELECT mode with something selected - there WASD moves the selection
+var _wasd_moves = (mode == EDITOR_MODE_SELECT && sel_count > 0);
+if (keyboard_check(vk_down) || (!_wasd_moves && keyboard_check(ord("S")))) _scroll += EDITOR_SCROLL_SPEED / 4;
+if (keyboard_check(vk_up)   || (!_wasd_moves && keyboard_check(ord("W")))) _scroll -= EDITOR_SCROLL_SPEED / 4;
+
+if (_wasd_moves)
+{
+    var _dx = keyboard_check_pressed(ord("D")) - keyboard_check_pressed(ord("A"));
+    var _dy = keyboard_check_pressed(ord("S")) - keyboard_check_pressed(ord("W"));
+    if (_dx != 0) move_selection(_dx, 0);
+    if (_dy != 0) move_selection(0, _dy);
+}
 scroll_y = clamp(scroll_y + _scroll, 0, max(0, map_height - display_get_gui_height()));
 
 // --- map ---
