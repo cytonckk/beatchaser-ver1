@@ -15,6 +15,12 @@ if (rename_group >= 0)
 
 if (keyboard_check_pressed(vk_escape)) { room_goto(rm_menu); exit; }
 
+// --- PLAY (button or P): playtest from the START tile ---
+if (keyboard_check_pressed(ord("P")) || (_pressed && button_hit(_mx, _my, play_x, mode_y, "PLAY")))
+{
+    if (start_playtest()) exit;
+}
+
 // --- switch mode (Z or the PLACE / SELECT buttons) ---
 var _new_mode = mode;
 if (keyboard_check_pressed(ord("Z"))) _new_mode = (mode == EDITOR_MODE_PLACE) ? EDITOR_MODE_SELECT : EDITOR_MODE_PLACE;
@@ -36,10 +42,15 @@ for (var i = 0; i < EDITOR_TAB_COUNT; i++)
 if (keyboard_check_pressed(ord("Q"))) tab = (tab + EDITOR_TAB_COUNT - 1) mod EDITOR_TAB_COUNT;
 if (keyboard_check_pressed(ord("E"))) tab = (tab + 1) mod EDITOR_TAB_COUNT;
 
-// --- R rotates: the conveyor brush in PLACE mode, the selected conveyors in SELECT mode ---
+// --- R rotates: the conveyor brush in PLACE mode (switching back to conveyors if START was
+// picked), the selected conveyors in SELECT mode ---
 if (keyboard_check_pressed(ord("R")))
 {
-    if (mode == EDITOR_MODE_PLACE) conveyor_dir = rotate_dir(conveyor_dir);
+    if (mode == EDITOR_MODE_PLACE)
+    {
+        if (placing_start) placing_start = false;
+        else               conveyor_dir  = rotate_dir(conveyor_dir);
+    }
     else                           rotate_selection();
 }
 
@@ -93,7 +104,10 @@ if (mode == EDITOR_MODE_PLACE)
             switch (tab)
             {
                 case EDITOR_TAB_WALLS:    set_wall(_cx, _cy, selected);         break;
-                case EDITOR_TAB_INTERACT: set_conveyor(_cx, _cy, conveyor_dir); break;
+                case EDITOR_TAB_INTERACT:
+                    if (placing_start) set_start(_cx, _cy);
+                    else               set_conveyor(_cx, _cy, conveyor_dir);
+                    break;
                 case EDITOR_TAB_DECO:     set_deco(_cx, _cy, deco_pick);        break;
             }
         }
@@ -182,7 +196,7 @@ else
     }
 }
 
-// --- pick from the open tab's palette (a wall style, a conveyor direction or a decoration) ---
+// --- pick from the open tab's palette (a wall style, a conveyor direction / START or a decoration) ---
 // picking something always drops back into PLACE mode, ready to paint it
 if (_pressed && _my >= palette_y)
 {
@@ -200,7 +214,14 @@ if (_pressed && _my >= palette_y)
     {
         for (var i = 0; i < array_length(interact_palette); i++)
         {
-            if (interact_palette[i].px == _px && interact_palette[i].py == _py) { conveyor_dir = interact_palette[i].dir; mode = EDITOR_MODE_PLACE; break; }
+            if (interact_palette[i].px == _px && interact_palette[i].py == _py)
+            {
+                var _dir = interact_palette[i].dir;
+                placing_start = (_dir < 0);
+                if (!placing_start) conveyor_dir = _dir;
+                mode = EDITOR_MODE_PLACE;
+                break;
+            }
         }
     }
     else

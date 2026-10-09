@@ -3,8 +3,9 @@
 // to cycle), the mode buttons,
 // then the colour picker (click a swatch, drag its R/G/B sliders - the tiles are recoloured by
 // sh_tile_recolor). mouse wheel / W S (or the arrow keys) scrolls, Z switches mode, ESC goes back to the menu.
+// PLAY (or P) plays the level in rm_playtest from the START tile (INTERACT tab), ESC there comes back.
 //
-// a cell holds one piece - a wall, an interactable (conveyor belt) or a decoration - or nothing.
+// a cell holds one piece - a wall, an interactable (conveyor belt or the START tile) or a decoration - or nothing.
 // placing a piece replaces whatever was there.
 // every piece has its own outline/base 1/base 2/base 3 colours. two modes:
 //   PLACE  - left mouse paints whatever the open palette tab has picked, right mouse erases.
@@ -60,18 +61,27 @@ if (!variable_global_exists("editor_deco"))
     }
 }
 
+// the START tile: [cx, cy] of the one cell the player spawns on in the playtest, or -1 if not placed
+if (!variable_global_exists("editor_start"))
+{
+    global.editor_start = -1;
+}
+
 interact_columns = sprite_get_width(EDITOR_INTERACT_TILESET) div EDITOR_TILE_SIZE;
 
 // which palette tab is open - it's also what PLACE mode paints
 tab = EDITOR_TAB_WALLS;
 
-// INTERACT palette: all four conveyor directions side by side. conveyor_dir is the brush direction
-conveyor_dir = 0;
+// INTERACT palette: all four conveyor directions side by side, then the START tile (dir -1).
+// conveyor_dir is the brush direction, placing_start is true when the START tile is picked instead
+conveyor_dir  = 0;
+placing_start = false;
 interact_palette = [];
 for (var _dir = 0; _dir < 4; _dir++)
 {
     array_push(interact_palette, { dir : _dir, px : _dir, py : 0 });
 }
+array_push(interact_palette, { dir : -1, px : 4, py : 0 });
 
 // DECO palette: every tile in EDITOR_DECO_TILES, wrapped every EDITOR_DECO_PALETTE_COLUMNS.
 // deco_pick is the brush (an index into EDITOR_DECO_TILES)
@@ -133,7 +143,11 @@ box_start    = [0, 0]; // cell the box drag started on
 box_end      = [0, 0];
 
 selected = palette[0].tile;
-scroll_y = 0;
+scroll_y = variable_global_exists("editor_scroll_y") ? global.editor_scroll_y : 0; // kept across playtests
+
+// a short message shown at the bottom of the map (e.g. PLAY with no START tile)
+message      = "";
+message_time = 0;
 
 // screen layout (GUI px)
 map_width     = EDITOR_MAP_COLUMNS * EDITOR_TILE_SIZE;
@@ -148,6 +162,7 @@ tab_spacing     = 40;
 // mode buttons, under the palette (text buttons, see button_hit)
 mode_y          = palette_y + EDITOR_PALETTE_ROWS * EDITOR_TILE_SIZE + 4;
 button_spacing  = 40;
+play_x          = panel_right - string_width("PLAY") * EDITOR_UI_TEXT_SCALE; // PLAY, right-aligned on the same row
 
 // colour picker, under those
 swatch_y        = mode_y + 14;
@@ -172,36 +187,18 @@ list_scroll     = 0;   // index of the first group row shown
 hover_cx = -1;
 hover_cy = -1;
 
-u_outline = shader_get_uniform(sh_tile_recolor, "u_outline");
-u_base1   = shader_get_uniform(sh_tile_recolor, "u_base1");
-u_base2   = shader_get_uniform(sh_tile_recolor, "u_base2");
-u_base3   = shader_get_uniform(sh_tile_recolor, "u_base3");
-
-// sh_tile_recolor must already be set (shader_set). sets which colours the next tiles drawn get.
-// only draw sprites while the shader is set: plain shapes and text would get recoloured too
-// (they sample a white texture, which counts as the outline colour)
-recolor_apply = function(_colors)
-{
-    var _uniforms = [u_outline, u_base1, u_base2, u_base3];
-    for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
-    {
-        var _c = _colors[i];
-        shader_set_uniform_f(_uniforms[i], colour_get_red(_c) / 255, colour_get_green(_c) / 255, colour_get_blue(_c) / 255);
-    }
-};
+// drawing helpers shared with the playtest - see scr_level.gml
+recolor_apply   = level_recolor_apply; // sh_tile_recolor must already be set
+cell_colors_at  = level_cell_colors;   // a piece's group colours if it has a group, otherwise its own
+is_border_cell  = level_is_border;
+border_tile_at  = level_border_tile;
+draw_sheet_tile = level_draw_wall;
+draw_deco       = level_draw_deco;
+draw_conveyor   = level_draw_conveyor;
 
 copy_colors = function(_colors)
 {
     return [_colors[0], _colors[1], _colors[2], _colors[3]];
-};
-
-// the colours a wall is drawn with: its group's if it has one, otherwise its own
-cell_colors_at = function(_cx, _cy)
-{
-    var _group = global.editor_cell_group[_cx][_cy];
-    if (_group >= 0) return global.editor_groups[_group].colors;
-    var _own = global.editor_cell_colors[_cx][_cy];
-    return is_array(_own) ? _own : EDITOR_DEFAULT_COLORS;
 };
 
 // what the colour picker shows and edits: the brush in PLACE mode, the primary selected wall in
@@ -290,7 +287,7 @@ select_group = function(_group)
 
 // shifts every selected wall by (_dx, _dy) cells, keeping its style, colours and group. does
 // nothing unless the whole selection can move: each wall has to land inside the map, off the
-// border, on a cell that's empty or being vacated by another selected wall
+// border, on a cell that's empty (no START tile either) or being vacated by another selected wall
 move_selection = function(_dx, _dy)
 {
     if (sel_count <= 0) return false;
@@ -307,6 +304,7 @@ move_selection = function(_dx, _dy)
             if (_tx < 0 || _ty < 0 || _tx >= EDITOR_MAP_COLUMNS || _ty >= EDITOR_MAP_ROWS) return false;
             if (is_border_cell(_tx, _ty)) return false;
             if (is_filled_at(_tx, _ty) && !sel[_tx][_ty]) return false;
+            if (is_start_at(_tx, _ty)) return false;
 
             array_push(_moving, {
                 x      : _cx,
@@ -461,25 +459,31 @@ color_to_hex = function(_c)
     return _out;
 };
 
-is_border_cell = function(_cx, _cy)
+is_start_at = function(_cx, _cy)
 {
-    return (_cx == 0 || _cy == 0 || _cx == EDITOR_MAP_COLUMNS - 1 || _cy == EDITOR_MAP_ROWS - 1);
+    return is_array(global.editor_start) && global.editor_start[0] == _cx && global.editor_start[1] == _cy;
 };
 
-// which row-3 border tile goes in a border cell, depending on which corner / edge it's on
-border_tile_at = function(_cx, _cy)
+// moves the START tile to the cell, replacing whatever is there
+set_start = function(_cx, _cy)
 {
-    var _left   = (_cx == 0);
-    var _right  = (_cx == EDITOR_MAP_COLUMNS - 1);
-    var _top    = (_cy == 0);
-    var _bottom = (_cy == EDITOR_MAP_ROWS - 1);
+    if (is_start_at(_cx, _cy)) return;
+    erase_cell(_cx, _cy);
+    global.editor_start = [_cx, _cy];
+};
 
-    var _col;
-    if (_top)         _col = _left ? EDITOR_BORDER_COL_TOP_LEFT    : (_right ? EDITOR_BORDER_COL_TOP_RIGHT    : EDITOR_BORDER_COL_TOP);
-    else if (_bottom) _col = _left ? EDITOR_BORDER_COL_BOTTOM_LEFT : (_right ? EDITOR_BORDER_COL_BOTTOM_RIGHT : EDITOR_BORDER_COL_BOTTOM);
-    else              _col = _left ? EDITOR_BORDER_COL_LEFT : EDITOR_BORDER_COL_RIGHT;
-
-    return (EDITOR_BORDER_TILE_ROW - 1) * sheet_columns + (_col - 1);
+// PLAY: needs a START tile, otherwise says so and stays in the editor
+start_playtest = function()
+{
+    if (!is_array(global.editor_start))
+    {
+        message      = "Place a START tile first (INTERACT tab)";
+        message_time = current_time;
+        return false;
+    }
+    global.editor_scroll_y = scroll_y;
+    room_goto(rm_playtest);
+    return true;
 };
 
 is_conveyor_at = function(_cx, _cy)
@@ -506,9 +510,10 @@ is_deco_at = function(_cx, _cy)
     return (global.editor_deco[_cx][_cy] >= 0);
 };
 
-// clears whatever is in the cell (re-tiling neighbours if it was a wall)
+// clears whatever is in the cell, START tile included (re-tiling neighbours if it was a wall)
 erase_cell = function(_cx, _cy)
 {
+    if (is_start_at(_cx, _cy)) global.editor_start = -1;
     if (is_wall_at(_cx, _cy)) { set_wall(_cx, _cy, -1); return; }
     if (!is_filled_at(_cx, _cy)) return;
 
@@ -593,9 +598,10 @@ set_wall = function(_cx, _cy, _tile)
     global.editor_map[_cx][_cy] = _new;
     if (_new >= 0)
     {
-        // a wall replaces a conveyor / decoration
+        // a wall replaces a conveyor / decoration / the START tile
         global.editor_interact[_cx][_cy] = -1;
         global.editor_deco[_cx][_cy]     = -1;
+        if (is_start_at(_cx, _cy)) global.editor_start = -1;
     }
 
     // a new wall (or a restyled one) is its own individual with the brush colours
@@ -608,26 +614,4 @@ set_wall = function(_cx, _cy, _tile)
     autotile_cell(_cx + 1, _cy);
     autotile_cell(_cx, _cy - 1);
     autotile_cell(_cx, _cy + 1);
-};
-
-draw_sheet_tile = function(_tile, _x, _y)
-{
-    var _left = (_tile mod sheet_columns) * EDITOR_TILE_SIZE;
-    var _top  = (_tile div sheet_columns) * EDITOR_TILE_SIZE;
-    draw_sprite_part(EDITOR_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y);
-};
-
-draw_deco = function(_deco, _x, _y, _alpha = 1)
-{
-    var _rc = deco_list[_deco];
-    draw_sprite_part_ext(EDITOR_DECO_TILESET, 0, (_rc[1] - 1) * EDITOR_TILE_SIZE, (_rc[0] - 1) * EDITOR_TILE_SIZE,
-        EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
-};
-
-draw_conveyor = function(_dir, _x, _y, _alpha = 1)
-{
-    var _cols = EDITOR_CONVEYOR_COLS;
-    var _left = (_cols[_dir] - 1) * EDITOR_TILE_SIZE;
-    var _top  = (EDITOR_CONVEYOR_TILE_ROW - 1) * EDITOR_TILE_SIZE;
-    draw_sprite_part_ext(EDITOR_INTERACT_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
 };

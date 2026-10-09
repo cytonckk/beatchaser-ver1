@@ -286,3 +286,12 @@ function ease_out_elastic(t)
 #macro EDITOR_COLOR_COUNT 4
 #macro EDITOR_COLOR_NAMES ["OL", "B1", "B2", "B3"] // outline, base 1, base 2, base 3
 #macro EDITOR_DEFAULT_COLORS [make_color_rgb(255, 255, 255), make_color_rgb(155, 173, 183), make_color_rgb(34, 32, 52), make_color_rgb(0, 0, 0)]
+
+// --- level editor START tile and playtest (INTERACT tab / PLAY button, see o_editor, o_playtest) ---
+// the START tile marks where the player spawns when the level is played from the editor. there's
+// only ever one: placing it somewhere else moves it. it's drawn with the player's facing-down
+// frame from the game tileset (not recoloured). PLAY (or P) needs one placed. 1-based rows/columns.
+#macro EDITOR_START_TILESET  TILESET_SPRITE
+#macro EDITOR_START_TILE_ROW PLAYER_TILE_ROW
+#macro EDITOR_START_TILE_COL PLAYER_COL_DOWN
+#macro EDITOR_MESSAGE_MS     2000     // how long a panel message (like "place a START tile") stays up

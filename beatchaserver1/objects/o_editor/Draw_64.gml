@@ -8,42 +8,22 @@ var _first_row = max(0, _sy div _size);
 var _last_row  = min(EDITOR_MAP_ROWS - 1, (_sy + _gui_h) div _size);
 
 // tiles first, each recoloured with its own colours (the border always uses the defaults)...
-shader_set(sh_tile_recolor);
-for (var _cy = _first_row; _cy <= _last_row; _cy++)
+level_draw_cells(_first_row, _last_row, -_sy);
+
+// the START tile (not recoloured)
+if (is_array(global.editor_start))
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
-    {
-        var _tile;
-        if (is_border_cell(_cx, _cy))
-        {
-            _tile = border_tile_at(_cx, _cy);
-            recolor_apply(_defaults);
-        }
-        else if (is_deco_at(_cx, _cy))
-        {
-            recolor_apply(cell_colors_at(_cx, _cy));
-            draw_deco(global.editor_deco[_cx][_cy], _cx * _size, _cy * _size - _sy);
-            continue;
-        }
-        else if (is_conveyor_at(_cx, _cy))
-        {
-            recolor_apply(cell_colors_at(_cx, _cy));
-            draw_conveyor(global.editor_interact[_cx][_cy], _cx * _size, _cy * _size - _sy);
-            continue;
-        }
-        else
-        {
-            _tile = global.editor_map[_cx][_cy];
-            if (_tile < 0) continue;
-            recolor_apply(cell_colors_at(_cx, _cy));
-        }
-        draw_sheet_tile(_tile, _cx * _size, _cy * _size - _sy);
-    }
+    level_draw_start(global.editor_start[0] * _size, global.editor_start[1] * _size - _sy);
 }
 
 // PLACE mode hover preview: ghost of what the open tab paints, in the brush colours
-if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
+if (mode == EDITOR_MODE_PLACE && hover_cx >= 0 && tab == EDITOR_TAB_INTERACT && placing_start)
 {
+    level_draw_start(hover_cx * _size, hover_cy * _size - _sy, 0.5);
+}
+else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
+{
+    shader_set(sh_tile_recolor);
     recolor_apply(global.editor_colors);
     if (tab == EDITOR_TAB_WALLS)
     {
@@ -59,8 +39,8 @@ if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
     {
         draw_deco(deco_pick, hover_cx * _size, hover_cy * _size - _sy, 0.5);
     }
+    shader_reset();
 }
-shader_reset();
 
 // ...then the grid and outlines on top, unrecoloured
 draw_set_alpha(0.15);
@@ -69,7 +49,7 @@ for (var _cy = _first_row; _cy <= _last_row; _cy++)
     for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
     {
         // faint grid on empty cells so it's clear where tiles snap to
-        if (is_border_cell(_cx, _cy) || is_filled_at(_cx, _cy)) continue;
+        if (is_border_cell(_cx, _cy) || is_filled_at(_cx, _cy) || is_start_at(_cx, _cy)) continue;
         var _x = _cx * _size;
         var _y = _cy * _size - _sy;
         draw_rectangle_color(_x, _y, _x + _size - 1, _y + _size - 1, c_white, c_white, c_white, c_white, true);
@@ -142,8 +122,9 @@ else if (tab == EDITOR_TAB_INTERACT)
     for (var i = 0; i < array_length(interact_palette); i++)
     {
         var _p = interact_palette[i];
+        if (_p.dir < 0) continue; // START, drawn below without the shader
         draw_conveyor(_p.dir, palette_x + _p.px * _size, palette_y + _p.py * _size);
-        if (_p.dir == conveyor_dir) _pick_px = _p.px;
+        if (_p.dir == conveyor_dir && !placing_start) _pick_px = _p.px;
     }
 }
 else
@@ -157,6 +138,17 @@ else
 }
 shader_reset();
 
+if (tab == EDITOR_TAB_INTERACT)
+{
+    for (var i = 0; i < array_length(interact_palette); i++)
+    {
+        var _p = interact_palette[i];
+        if (_p.dir >= 0) continue;
+        level_draw_start(palette_x + _p.px * _size, palette_y + _p.py * _size);
+        if (placing_start) _pick_px = _p.px;
+    }
+}
+
 if (_pick_px >= 0)
 {
     var _px = palette_x + _pick_px * _size;
@@ -169,6 +161,8 @@ draw_set_color((mode == EDITOR_MODE_PLACE) ? c_yellow : c_gray);
 ui_text(palette_x, mode_y, "PLACE");
 draw_set_color((mode == EDITOR_MODE_SELECT) ? c_yellow : c_gray);
 ui_text(palette_x + button_spacing, mode_y, "SELECT");
+draw_set_color(is_array(global.editor_start) ? c_lime : c_dkgray);
+ui_text(play_x, mode_y, "PLAY");
 
 // --- colour picker ---
 // shows the brush in PLACE mode, the primary selected wall in SELECT mode (greyed out if nothing is selected)
@@ -286,6 +280,17 @@ if (mode == EDITOR_MODE_SELECT)
 
     draw_set_color((sel_count > 0) ? c_aqua : c_dkgray);
     ui_text(palette_x, list_y + _shown * list_row_h + 1, "+ New group");
+}
+
+// message at the bottom of the map (e.g. PLAY with no START tile)
+if (message != "" && current_time - message_time < EDITOR_MESSAGE_MS)
+{
+    var _msg_w = string_width(message) * EDITOR_UI_TEXT_SCALE;
+    var _msg_y = _gui_h - 12;
+    draw_set_color(c_black);
+    draw_rectangle(4, _msg_y - 2, 8 + _msg_w, _msg_y + 8, false);
+    draw_set_color(c_red);
+    ui_text(6, _msg_y, message);
 }
 
 draw_set_color(c_white);
