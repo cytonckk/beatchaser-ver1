@@ -1,5 +1,6 @@
 // --- level editor ---
-// left side: the map, scrolls vertically. right side: the wall tile palette.
+// left side: the map, scrolls vertically. right side: the wall tile palette, then the colour
+// picker (click a swatch, drag its R/G/B sliders - the tiles are recoloured by sh_tile_recolor).
 // left mouse paints the selected tile, right mouse erases, mouse wheel / W S scrolls, ESC goes
 // back to the menu. see the EDITOR_* macros in scr_config.gml.
 
@@ -42,6 +43,12 @@ for (var _col = 1; _col <= EDITOR_WALL_TILE_COL_COUNT; _col++)
     }
 }
 
+// player's colours (outline, base 1, base 2, base 3), also kept for the session like the map
+if (!variable_global_exists("editor_colors"))
+{
+    global.editor_colors = EDITOR_DEFAULT_COLORS;
+}
+
 selected = palette[0].tile;
 scroll_y = 0;
 
@@ -51,8 +58,51 @@ map_height    = EDITOR_MAP_ROWS * EDITOR_TILE_SIZE;
 palette_x     = map_width + 8;
 palette_y     = 20;
 
+// colour picker, under the palette
+swatch_y        = 92;
+swatch_spacing  = 32;
+selected_color  = 0;  // which of global.editor_colors the sliders are editing
+slider_x        = palette_x + 14;
+slider_y        = 134; // R, then G and B below it
+slider_spacing  = 18;
+slider_width    = 96;
+slider_height   = 8;
+dragging_slider = -1;  // 0/1/2 = R/G/B while the mouse is held on one
+reset_y         = 204;
+
 hover_cx = -1;
 hover_cy = -1;
+
+u_outline = shader_get_uniform(sh_tile_recolor, "u_outline");
+u_base1   = shader_get_uniform(sh_tile_recolor, "u_base1");
+u_base2   = shader_get_uniform(sh_tile_recolor, "u_base2");
+u_base3   = shader_get_uniform(sh_tile_recolor, "u_base3");
+
+// sets sh_tile_recolor with the player's colours - everything drawn from the tileset until
+// shader_reset() comes out recoloured. only draw sprites while it's set: plain shapes and text
+// would get recoloured too (they sample a white texture, which counts as the outline colour)
+recolor_begin = function()
+{
+    shader_set(sh_tile_recolor);
+    var _uniforms = [u_outline, u_base1, u_base2, u_base3];
+    for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
+    {
+        var _c = global.editor_colors[i];
+        shader_set_uniform_f(_uniforms[i], colour_get_red(_c) / 255, colour_get_green(_c) / 255, colour_get_blue(_c) / 255);
+    }
+};
+
+color_to_hex = function(_c)
+{
+    var _digits = "0123456789ABCDEF";
+    var _out = "#";
+    var _parts = [colour_get_red(_c), colour_get_green(_c), colour_get_blue(_c)];
+    for (var i = 0; i < 3; i++)
+    {
+        _out += string_char_at(_digits, (_parts[i] div 16) + 1) + string_char_at(_digits, (_parts[i] mod 16) + 1);
+    }
+    return _out;
+};
 
 is_border_cell = function(_cx, _cy)
 {

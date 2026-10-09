@@ -1,0 +1,12 @@
+{
+  "$GMShader":"",
+  "%Name":"sh_tile_recolor",
+  "name":"sh_tile_recolor",
+  "parent":{
+    "name":"beatchaserver1",
+    "path":"beatchaserver1.yyp",
+  },
+  "resourceType":"GMShader",
+  "resourceVersion":"2.0",
+  "type":1,
+}

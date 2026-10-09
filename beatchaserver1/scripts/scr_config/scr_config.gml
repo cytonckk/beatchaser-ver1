@@ -241,3 +241,12 @@ function ease_out_elastic(t)
 #macro EDITOR_WALL_TILE_COL_COUNT 16  // columns of art in the wall rows
 #macro EDITOR_PALETTE_COLUMNS 8       // palette wraps after this many tiles
 #macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
+
+// --- level editor colours (see o_editor, sh_tile_recolor) ---
+// default_tiles is drawn in exactly these 4 colours. the editor swaps each one for a colour the
+// player picks. the 4 source colours are the SRC_* constants in sh_tile_recolor.fsh, and
+// EDITOR_DEFAULT_COLORS should list the same ones (in the same order) so the tiles start out unchanged.
+// RESET in the editor goes back to EDITOR_DEFAULT_COLORS.
+#macro EDITOR_COLOR_COUNT 4
+#macro EDITOR_COLOR_NAMES ["OL", "B1", "B2", "B3"] // outline, base 1, base 2, base 3
+#macro EDITOR_DEFAULT_COLORS [make_color_rgb(255, 255, 255), make_color_rgb(155, 173, 183), make_color_rgb(34, 32, 52), make_color_rgb(0, 0, 0)]

@@ -13,7 +13,7 @@ scroll_y = clamp(scroll_y + _scroll, 0, max(0, map_height - display_get_gui_heig
 hover_cx = -1;
 hover_cy = -1;
 
-if (_mx >= 0 && _mx < map_width)
+if (_mx >= 0 && _mx < map_width && dragging_slider < 0)
 {
     var _cx = floor(_mx / EDITOR_TILE_SIZE);
     var _cy = floor((_my + round(scroll_y)) / EDITOR_TILE_SIZE);
@@ -42,4 +42,44 @@ if (mouse_check_button_pressed(mb_left))
             break;
         }
     }
+}
+
+// --- colour picker ---
+if (mouse_check_button_pressed(mb_left))
+{
+    // pick which colour to edit
+    for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
+    {
+        var _sx = palette_x + i * swatch_spacing;
+        if (point_in_rectangle(_mx, _my, _sx, swatch_y, _sx + EDITOR_TILE_SIZE - 1, swatch_y + EDITOR_TILE_SIZE - 1))
+        {
+            selected_color = i;
+        }
+    }
+
+    // grab a slider (hit area is a bit taller than the bar so it's easy to click)
+    for (var i = 0; i < 3; i++)
+    {
+        var _by = slider_y + i * slider_spacing;
+        if (point_in_rectangle(_mx, _my, slider_x - 2, _by - 4, slider_x + slider_width + 2, _by + slider_height + 4))
+        {
+            dragging_slider = i;
+        }
+    }
+
+    if (point_in_rectangle(_mx, _my, palette_x, reset_y, palette_x + string_width("RESET"), reset_y + string_height("RESET")))
+    {
+        global.editor_colors = EDITOR_DEFAULT_COLORS;
+    }
+}
+
+if (!mouse_check_button(mb_left)) dragging_slider = -1;
+
+if (dragging_slider >= 0)
+{
+    var _value = round(clamp((_mx - slider_x) / slider_width, 0, 1) * 255);
+    var _c     = global.editor_colors[selected_color];
+    var _rgb   = [colour_get_red(_c), colour_get_green(_c), colour_get_blue(_c)];
+    _rgb[dragging_slider] = _value;
+    global.editor_colors[selected_color] = make_color_rgb(_rgb[0], _rgb[1], _rgb[2]);
 }

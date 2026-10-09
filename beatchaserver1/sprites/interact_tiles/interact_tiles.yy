@@ -2,7 +2,7 @@
   "$GMSprite":"v2",
   "%Name":"interact_tiles",
   "bboxMode":0,
-  "bbox_bottom":127,
+  "bbox_bottom":95,
   "bbox_left":0,
   "bbox_right":77,
   "bbox_top":16,

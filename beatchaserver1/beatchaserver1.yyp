@@ -49,6 +49,7 @@
     {"id":{"name":"scr_brick_cycle","path":"scripts/scr_brick_cycle/scr_brick_cycle.yy",},},
     {"id":{"name":"scr_config","path":"scripts/scr_config/scr_config.yy",},},
     {"id":{"name":"scr_tiles_pulse","path":"scripts/scr_tiles_pulse/scr_tiles_pulse.yy",},},
+    {"id":{"name":"sh_tile_recolor","path":"shaders/sh_tile_recolor/sh_tile_recolor.yy",},},
     {"id":{"name":"snd_music","path":"sounds/snd_music/snd_music.yy",},},
     {"id":{"name":"character_sprites","path":"sprites/character_sprites/character_sprites.yy",},},
     {"id":{"name":"default_tiles","path":"sprites/default_tiles/default_tiles.yy",},},
