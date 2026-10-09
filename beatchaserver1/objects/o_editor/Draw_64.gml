@@ -19,6 +19,12 @@ for (var _cy = _first_row; _cy <= _last_row; _cy++)
             _tile = border_tile_at(_cx, _cy);
             recolor_apply(_defaults);
         }
+        else if (is_deco_at(_cx, _cy))
+        {
+            recolor_apply(cell_colors_at(_cx, _cy));
+            draw_deco(global.editor_deco[_cx][_cy], _cx * _size, _cy * _size - _sy);
+            continue;
+        }
         else if (is_conveyor_at(_cx, _cy))
         {
             recolor_apply(cell_colors_at(_cx, _cy));
@@ -45,9 +51,13 @@ if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
         var _top  = (selected div sheet_columns) * _size;
         draw_sprite_part_ext(EDITOR_TILESET, 0, _left, _top, _size, _size, hover_cx * _size, hover_cy * _size - _sy, 1, 1, c_white, 0.5);
     }
-    else
+    else if (tab == EDITOR_TAB_INTERACT)
     {
         draw_conveyor(conveyor_dir, hover_cx * _size, hover_cy * _size - _sy, 0.5);
+    }
+    else
+    {
+        draw_deco(deco_pick, hover_cx * _size, hover_cy * _size - _sy, 0.5);
     }
 }
 shader_reset();
@@ -106,13 +116,16 @@ draw_set_color(c_dkgray);
 draw_line(map_width, 0, map_width, _gui_h);
 
 // palette tabs
-draw_set_color((tab == EDITOR_TAB_WALLS) ? c_yellow : c_gray);
-ui_text(palette_x, 3, "WALLS");
-draw_set_color((tab == EDITOR_TAB_INTERACT) ? c_yellow : c_gray);
-ui_text(palette_x + tab_spacing, 3, "INTERACT");
+var _tab_names = EDITOR_TAB_NAMES;
+for (var i = 0; i < EDITOR_TAB_COUNT; i++)
+{
+    draw_set_color((tab == i) ? c_yellow : c_gray);
+    ui_text(palette_x + i * tab_spacing, 3, _tab_names[i]);
+}
 
 // the open tab's palette, in the brush colours, with the picked one outlined
 var _pick_px = -1;
+var _pick_py = 0;
 shader_set(sh_tile_recolor);
 recolor_apply(global.editor_colors);
 if (tab == EDITOR_TAB_WALLS)
@@ -124,7 +137,7 @@ if (tab == EDITOR_TAB_WALLS)
         if (_p.tile == selected) _pick_px = _p.px;
     }
 }
-else
+else if (tab == EDITOR_TAB_INTERACT)
 {
     for (var i = 0; i < array_length(interact_palette); i++)
     {
@@ -133,12 +146,22 @@ else
         if (_p.dir == conveyor_dir) _pick_px = _p.px;
     }
 }
+else
+{
+    for (var i = 0; i < array_length(deco_palette); i++)
+    {
+        var _p = deco_palette[i];
+        draw_deco(_p.deco, palette_x + _p.px * _size, palette_y + _p.py * _size);
+        if (_p.deco == deco_pick) { _pick_px = _p.px; _pick_py = _p.py; }
+    }
+}
 shader_reset();
 
 if (_pick_px >= 0)
 {
     var _px = palette_x + _pick_px * _size;
-    draw_rectangle_color(_px, palette_y, _px + _size - 1, palette_y + _size - 1, c_yellow, c_yellow, c_yellow, c_yellow, true);
+    var _py = palette_y + _pick_py * _size;
+    draw_rectangle_color(_px, _py, _px + _size - 1, _py + _size - 1, c_yellow, c_yellow, c_yellow, c_yellow, true);
 }
 
 // mode buttons

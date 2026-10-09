@@ -15,9 +15,9 @@ if (rename_group >= 0)
 
 if (keyboard_check_pressed(vk_escape)) { room_goto(rm_menu); exit; }
 
-// --- switch mode (Q or the PLACE / SELECT buttons) ---
+// --- switch mode (Z or the PLACE / SELECT buttons) ---
 var _new_mode = mode;
-if (keyboard_check_pressed(ord("Q"))) _new_mode = (mode == EDITOR_MODE_PLACE) ? EDITOR_MODE_SELECT : EDITOR_MODE_PLACE;
+if (keyboard_check_pressed(ord("Z"))) _new_mode = (mode == EDITOR_MODE_PLACE) ? EDITOR_MODE_SELECT : EDITOR_MODE_PLACE;
 if (_pressed && button_hit(_mx, _my, palette_x, mode_y, "PLACE"))                   _new_mode = EDITOR_MODE_PLACE;
 if (_pressed && button_hit(_mx, _my, palette_x + button_spacing, mode_y, "SELECT")) _new_mode = EDITOR_MODE_SELECT;
 
@@ -27,9 +27,14 @@ if (_new_mode != mode)
     box_dragging = false;
 }
 
-// --- palette tabs ---
-if (_pressed && button_hit(_mx, _my, palette_x, 3, "WALLS"))                 tab = EDITOR_TAB_WALLS;
-if (_pressed && button_hit(_mx, _my, palette_x + tab_spacing, 3, "INTERACT")) tab = EDITOR_TAB_INTERACT;
+// --- palette tabs (click one, or Q / E for the previous / next) ---
+var _tab_names = EDITOR_TAB_NAMES;
+for (var i = 0; i < EDITOR_TAB_COUNT; i++)
+{
+    if (_pressed && button_hit(_mx, _my, palette_x + i * tab_spacing, 3, _tab_names[i])) tab = i;
+}
+if (keyboard_check_pressed(ord("Q"))) tab = (tab + EDITOR_TAB_COUNT - 1) mod EDITOR_TAB_COUNT;
+if (keyboard_check_pressed(ord("E"))) tab = (tab + 1) mod EDITOR_TAB_COUNT;
 
 // --- R rotates: the conveyor brush in PLACE mode, the selected conveyors in SELECT mode ---
 if (keyboard_check_pressed(ord("R")))
@@ -85,8 +90,12 @@ if (mode == EDITOR_MODE_PLACE)
     {
         if (mouse_check_button(mb_left))
         {
-            if (tab == EDITOR_TAB_WALLS) set_wall(_cx, _cy, selected);
-            else                         set_conveyor(_cx, _cy, conveyor_dir);
+            switch (tab)
+            {
+                case EDITOR_TAB_WALLS:    set_wall(_cx, _cy, selected);         break;
+                case EDITOR_TAB_INTERACT: set_conveyor(_cx, _cy, conveyor_dir); break;
+                case EDITOR_TAB_DECO:     set_deco(_cx, _cy, deco_pick);        break;
+            }
         }
         if (mouse_check_button(mb_right)) erase_cell(_cx, _cy);
     }
@@ -173,7 +182,8 @@ else
     }
 }
 
-// --- pick from the open tab's palette (a wall style, or a conveyor direction) ---
+// --- pick from the open tab's palette (a wall style, a conveyor direction or a decoration) ---
+// picking something always drops back into PLACE mode, ready to paint it
 if (_pressed && _my >= palette_y)
 {
     var _px = floor((_mx - palette_x) / EDITOR_TILE_SIZE);
@@ -183,14 +193,21 @@ if (_pressed && _my >= palette_y)
     {
         for (var i = 0; i < array_length(palette); i++)
         {
-            if (palette[i].px == _px && palette[i].py == _py) { selected = palette[i].tile; break; }
+            if (palette[i].px == _px && palette[i].py == _py) { selected = palette[i].tile; mode = EDITOR_MODE_PLACE; break; }
+        }
+    }
+    else if (tab == EDITOR_TAB_INTERACT)
+    {
+        for (var i = 0; i < array_length(interact_palette); i++)
+        {
+            if (interact_palette[i].px == _px && interact_palette[i].py == _py) { conveyor_dir = interact_palette[i].dir; mode = EDITOR_MODE_PLACE; break; }
         }
     }
     else
     {
-        for (var i = 0; i < array_length(interact_palette); i++)
+        for (var i = 0; i < array_length(deco_palette); i++)
         {
-            if (interact_palette[i].px == _px && interact_palette[i].py == _py) { conveyor_dir = interact_palette[i].dir; break; }
+            if (deco_palette[i].px == _px && deco_palette[i].py == _py) { deco_pick = deco_palette[i].deco; mode = EDITOR_MODE_PLACE; break; }
         }
     }
 }

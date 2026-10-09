@@ -1,9 +1,11 @@
 // --- level editor ---
-// left side: the map, scrolls vertically. right side: the palette (WALLS / INTERACT tabs), the mode buttons,
+// left side: the map, scrolls vertically. right side: the palette (WALLS / INTERACT / DECO tabs, Q / E
+// to cycle), the mode buttons,
 // then the colour picker (click a swatch, drag its R/G/B sliders - the tiles are recoloured by
-// sh_tile_recolor). mouse wheel / W S (or the arrow keys) scrolls, Q switches mode, ESC goes back to the menu.
+// sh_tile_recolor). mouse wheel / W S (or the arrow keys) scrolls, Z switches mode, ESC goes back to the menu.
 //
-// a cell holds a wall, an interactable (conveyor belt) or nothing - placing one replaces the other.
+// a cell holds one piece - a wall, an interactable (conveyor belt) or a decoration - or nothing.
+// placing a piece replaces whatever was there.
 // every piece has its own outline/base 1/base 2/base 3 colours. two modes:
 //   PLACE  - left mouse paints whatever the open palette tab has picked, right mouse erases.
 //            new pieces get the picker's colours. R rotates the conveyor brush
@@ -48,6 +50,16 @@ if (!variable_global_exists("editor_interact"))
     }
 }
 
+// decorations layer: index into EDITOR_DECO_TILES per cell, or -1
+if (!variable_global_exists("editor_deco"))
+{
+    global.editor_deco = array_create(EDITOR_MAP_COLUMNS);
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        global.editor_deco[_cx] = array_create(EDITOR_MAP_ROWS, -1);
+    }
+}
+
 interact_columns = sprite_get_width(EDITOR_INTERACT_TILESET) div EDITOR_TILE_SIZE;
 
 // which palette tab is open - it's also what PLACE mode paints
@@ -59,6 +71,16 @@ interact_palette = [];
 for (var _dir = 0; _dir < 4; _dir++)
 {
     array_push(interact_palette, { dir : _dir, px : _dir, py : 0 });
+}
+
+// DECO palette: every tile in EDITOR_DECO_TILES, wrapped every EDITOR_DECO_PALETTE_COLUMNS.
+// deco_pick is the brush (an index into EDITOR_DECO_TILES)
+deco_list    = EDITOR_DECO_TILES;
+deco_pick    = 0;
+deco_palette = [];
+for (var i = 0; i < array_length(deco_list); i++)
+{
+    array_push(deco_palette, { deco : i, px : i mod EDITOR_DECO_PALETTE_COLUMNS, py : i div EDITOR_DECO_PALETTE_COLUMNS });
 }
 
 // palette: one entry per wall style, shown as its standalone piece (column 1). since walls
@@ -124,25 +146,25 @@ panel_right   = display_get_gui_width() - 6; // right edge of the panel's conten
 tab_spacing     = 40;
 
 // mode buttons, under the palette (text buttons, see button_hit)
-mode_y          = 32;
+mode_y          = palette_y + EDITOR_PALETTE_ROWS * EDITOR_TILE_SIZE + 4;
 button_spacing  = 40;
 
 // colour picker, under those
-swatch_y        = 46;
+swatch_y        = mode_y + 14;
 swatch_size     = 10;
 swatch_spacing  = 16;
 selected_color  = 0;  // which colour slot (outline / base 1-3) the sliders are editing
 slider_x        = palette_x + 8;
-slider_y        = 70; // R, then G and B below it
+slider_y        = swatch_y + 24; // R, then G and B below it
 slider_spacing  = 9;
 slider_width    = 100;
 slider_height   = 5;
 dragging_slider = -1;  // 0/1/2 = R/G/B while the mouse is held on one
-reset_y         = 96;
+reset_y         = slider_y + 26;
 
 // group list (SELECT mode), fills the rest of the panel: one row per group, then "+ New group"
-groups_y        = 108; // "GROUPS" header + UNGROUP button
-list_y          = 118; // first group row
+groups_y        = reset_y + 12; // "GROUPS" header + UNGROUP button
+list_y          = groups_y + 10; // first group row
 list_row_h      = 10;
 list_rows       = (display_get_gui_height() - list_y - list_row_h - 2) div list_row_h; // group rows visible at once
 list_scroll     = 0;   // index of the first group row shown
@@ -291,6 +313,7 @@ move_selection = function(_dx, _dy)
                 y      : _cy,
                 tile   : global.editor_map[_cx][_cy],
                 dir    : global.editor_interact[_cx][_cy],
+                deco   : global.editor_deco[_cx][_cy],
                 colors : global.editor_cell_colors[_cx][_cy],
                 group  : global.editor_cell_group[_cx][_cy],
             });
@@ -303,6 +326,7 @@ move_selection = function(_dx, _dy)
         var _m = _moving[i];
         global.editor_map[_m.x][_m.y]         = -1;
         global.editor_interact[_m.x][_m.y]    = -1;
+        global.editor_deco[_m.x][_m.y]        = -1;
         global.editor_cell_colors[_m.x][_m.y] = -1;
         global.editor_cell_group[_m.x][_m.y]  = -1;
         sel[_m.x][_m.y] = false;
@@ -314,6 +338,7 @@ move_selection = function(_dx, _dy)
         var _ty = _m.y + _dy;
         global.editor_map[_tx][_ty]         = _m.tile;
         global.editor_interact[_tx][_ty]    = _m.dir;
+        global.editor_deco[_tx][_ty]        = _m.deco;
         global.editor_cell_colors[_tx][_ty] = _m.colors;
         global.editor_cell_group[_tx][_ty]  = _m.group;
         sel[_tx][_ty] = true;
@@ -466,7 +491,7 @@ is_conveyor_at = function(_cx, _cy)
 // anything (wall or interactable) in the cell
 is_filled_at = function(_cx, _cy)
 {
-    return is_wall_at(_cx, _cy) || is_conveyor_at(_cx, _cy);
+    return is_wall_at(_cx, _cy) || is_conveyor_at(_cx, _cy) || is_deco_at(_cx, _cy);
 };
 
 // clockwise: right -> down -> left -> up
@@ -475,34 +500,50 @@ rotate_dir = function(_dir)
     return (_dir + 3) mod 4;
 };
 
-// places a conveyor facing _dir, replacing a wall if there is one. new conveyors get the brush colours
-set_conveyor = function(_cx, _cy, _dir)
+is_deco_at = function(_cx, _cy)
 {
-    if (global.editor_interact[_cx][_cy] == _dir) return;
-
-    var _was_empty = !is_filled_at(_cx, _cy);
-    if (is_wall_at(_cx, _cy)) set_wall(_cx, _cy, -1);
-
-    global.editor_interact[_cx][_cy] = _dir;
-
-    // turning an existing conveyor keeps its colours/group; a new one starts with the brush
-    if (_was_empty || !is_array(global.editor_cell_colors[_cx][_cy]))
-    {
-        global.editor_cell_group[_cx][_cy]  = -1;
-        global.editor_cell_colors[_cx][_cy] = copy_colors(global.editor_colors);
-    }
+    if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
+    return (global.editor_deco[_cx][_cy] >= 0);
 };
 
-// clears whatever is in the cell
+// clears whatever is in the cell (re-tiling neighbours if it was a wall)
 erase_cell = function(_cx, _cy)
 {
     if (is_wall_at(_cx, _cy)) { set_wall(_cx, _cy, -1); return; }
-    if (!is_conveyor_at(_cx, _cy)) return;
+    if (!is_filled_at(_cx, _cy)) return;
 
     global.editor_interact[_cx][_cy]    = -1;
+    global.editor_deco[_cx][_cy]        = -1;
     global.editor_cell_group[_cx][_cy]  = -1;
     global.editor_cell_colors[_cx][_cy] = -1;
     select_cell_remove(_cx, _cy);
+};
+
+// makes the cell ready for a new conveyor / decoration: if _same_kind is already there it's being
+// swapped in place (turned, or a different decoration) and keeps its colours, group and selection.
+// otherwise whatever's there is cleared and the new piece starts as an individual in the brush colours
+prepare_cell = function(_cx, _cy, _same_kind)
+{
+    if (_same_kind) return;
+    erase_cell(_cx, _cy);
+    global.editor_cell_group[_cx][_cy]  = -1;
+    global.editor_cell_colors[_cx][_cy] = copy_colors(global.editor_colors);
+};
+
+// places a conveyor facing _dir, replacing whatever is in the cell
+set_conveyor = function(_cx, _cy, _dir)
+{
+    if (global.editor_interact[_cx][_cy] == _dir) return;
+    prepare_cell(_cx, _cy, is_conveyor_at(_cx, _cy));
+    global.editor_interact[_cx][_cy] = _dir;
+};
+
+// places decoration _deco (index into EDITOR_DECO_TILES), replacing whatever is in the cell
+set_deco = function(_cx, _cy, _deco)
+{
+    if (global.editor_deco[_cx][_cy] == _deco) return;
+    prepare_cell(_cx, _cy, is_deco_at(_cx, _cy));
+    global.editor_deco[_cx][_cy] = _deco;
 };
 
 // R in SELECT mode: turns every selected conveyor clockwise (walls are left alone)
@@ -550,7 +591,12 @@ set_wall = function(_cx, _cy, _tile)
     if (_new < 0 ? (_old < 0) : (_old >= 0 && _old div sheet_columns == _new div sheet_columns)) return;
 
     global.editor_map[_cx][_cy] = _new;
-    if (_new >= 0) global.editor_interact[_cx][_cy] = -1; // a wall replaces a conveyor
+    if (_new >= 0)
+    {
+        // a wall replaces a conveyor / decoration
+        global.editor_interact[_cx][_cy] = -1;
+        global.editor_deco[_cx][_cy]     = -1;
+    }
 
     // a new wall (or a restyled one) is its own individual with the brush colours
     global.editor_cell_group[_cx][_cy]  = -1;
@@ -569,6 +615,13 @@ draw_sheet_tile = function(_tile, _x, _y)
     var _left = (_tile mod sheet_columns) * EDITOR_TILE_SIZE;
     var _top  = (_tile div sheet_columns) * EDITOR_TILE_SIZE;
     draw_sprite_part(EDITOR_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y);
+};
+
+draw_deco = function(_deco, _x, _y, _alpha = 1)
+{
+    var _rc = deco_list[_deco];
+    draw_sprite_part_ext(EDITOR_DECO_TILESET, 0, (_rc[1] - 1) * EDITOR_TILE_SIZE, (_rc[0] - 1) * EDITOR_TILE_SIZE,
+        EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
 };
 
 draw_conveyor = function(_dir, _x, _y, _alpha = 1)
