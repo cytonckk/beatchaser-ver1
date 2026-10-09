@@ -1,8 +1,68 @@
-if (keyboard_check_pressed(vk_escape)) { room_goto(rm_menu); exit; }
-
 var _mx = device_mouse_x_to_gui(0);
 var _my = device_mouse_y_to_gui(0);
 var _pressed = mouse_check_button_pressed(mb_left);
+
+// --- group list popup: while it's open it takes all the input ---
+if (popup_open)
+{
+    hover_cx = -1;
+    hover_cy = -1;
+
+    // typing a new name
+    if (rename_group >= 0)
+    {
+        if (string_length(keyboard_string) > EDITOR_GROUP_NAME_MAX) keyboard_string = string_copy(keyboard_string, 1, EDITOR_GROUP_NAME_MAX);
+        if (keyboard_check_pressed(vk_enter) || _pressed) rename_commit(); // clicking anywhere also confirms
+        if (keyboard_check_pressed(vk_escape)) rename_group = -1; // cancel, keep the old name
+        exit;
+    }
+
+    if (keyboard_check_pressed(vk_escape)) { popup_open = false; exit; }
+
+    var _count = array_length(global.editor_groups);
+    popup_scroll = clamp(popup_scroll + mouse_wheel_down() - mouse_wheel_up(), 0, max(0, _count - popup_rows));
+
+    if (_pressed)
+    {
+        // click outside closes it
+        if (!point_in_rectangle(_mx, _my, popup_x, popup_y, popup_x + popup_w, popup_y + popup_h)) { popup_open = false; exit; }
+
+        var _row = floor((_my - popup_y - popup_header_h) / popup_row_h);
+        var _shown = min(popup_rows, _count - popup_scroll);
+
+        if (_row >= 0 && _row < _shown)
+        {
+            var _group = popup_scroll + _row;
+
+            if (_mx < popup_x + 20)
+            {
+                // checkbox: tick moves the whole selection in, untick takes it out
+                if (group_membership(_group) == 2) remove_selection_from_group(_group);
+                else                               add_selection_to_group(_group);
+            }
+            else if (last_click_group == _group && current_time - last_click_time < EDITOR_DOUBLE_CLICK_MS)
+            {
+                // double-click on the name: rename
+                rename_group   = _group;
+                keyboard_string = global.editor_groups[_group].name;
+                last_click_group = -1;
+            }
+            else
+            {
+                last_click_group = _group;
+                last_click_time  = current_time;
+            }
+        }
+        else if (_row == _shown)
+        {
+            new_group_from_selection();
+            popup_scroll = max(0, array_length(global.editor_groups) - popup_rows); // show the new one
+        }
+    }
+    exit;
+}
+
+if (keyboard_check_pressed(vk_escape)) { room_goto(rm_menu); exit; }
 
 // --- switch mode (TAB or the PLACE / SELECT buttons) ---
 var _new_mode = mode;
@@ -85,7 +145,13 @@ else
 
     if (_over_map && mouse_check_button_pressed(mb_right)) select_clear();
 
-    if (_pressed && button_hit(_mx, _my, palette_x, group_y, "GROUP"))                    group_selection();
+    if (_pressed && sel_count > 0 && button_hit(_mx, _my, palette_x, group_y, "GROUP"))
+    {
+        popup_open       = true;
+        box_dragging     = false;
+        last_click_group = -1;
+        exit;
+    }
     if (_pressed && button_hit(_mx, _my, palette_x + button_spacing, group_y, "UNGROUP")) ungroup_selection();
 }
 

@@ -249,6 +249,8 @@ function ease_out_elastic(t)
 #macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
 #macro EDITOR_MODE_PLACE  0           // editor modes (see o_editor)
 #macro EDITOR_MODE_SELECT 1
+#macro EDITOR_DOUBLE_CLICK_MS 400     // max ms between clicks on a group name to start renaming it
+#macro EDITOR_GROUP_NAME_MAX  16      // max characters in a group name
 
 // --- level editor colours (see o_editor, sh_tile_recolor) ---
 // default_tiles is drawn in exactly these 4 colours. the editor swaps each one for a colour the

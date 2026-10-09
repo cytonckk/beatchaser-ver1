@@ -173,3 +173,81 @@ draw_text(palette_x + 64, reset_y, color_to_hex(_sel));
 draw_set_color(c_white);
 draw_text(palette_x, reset_y, "RESET");
 draw_set_alpha(1);
+
+// --- group list popup (on top of everything) ---
+if (popup_open)
+{
+    // dim everything behind it
+    draw_set_alpha(0.6);
+    draw_set_color(c_black);
+    draw_rectangle(0, 0, display_get_gui_width(), _gui_h, false);
+    draw_set_alpha(1);
+
+    var _x2 = popup_x + popup_w;
+    var _y2 = popup_y + popup_h;
+    draw_set_color(make_color_rgb(24, 22, 36));
+    draw_rectangle(popup_x, popup_y, _x2, _y2, false);
+    draw_set_color(c_gray);
+    draw_rectangle(popup_x, popup_y, _x2, _y2, true);
+
+    draw_set_color(c_white);
+    draw_text(popup_x + 6, popup_y + 2, "Save to group");
+
+    var _count = array_length(global.editor_groups);
+    var _shown = min(popup_rows, _count - popup_scroll);
+
+    for (var i = 0; i < _shown; i++)
+    {
+        var _group = popup_scroll + i;
+        var _ry    = popup_y + popup_header_h + i * popup_row_h;
+
+        if (point_in_rectangle(device_mouse_x_to_gui(0), device_mouse_y_to_gui(0), popup_x, _ry, _x2, _ry + popup_row_h - 1))
+        {
+            draw_set_color(make_color_rgb(44, 40, 64));
+            draw_rectangle(popup_x + 1, _ry, _x2 - 1, _ry + popup_row_h - 1, false);
+        }
+
+        // checkbox: filled = all of the selection is in this group, dash = some of it
+        var _bx = popup_x + 6;
+        var _by = _ry + (popup_row_h - 9) div 2;
+        var _state = group_membership(_group);
+        draw_set_color(c_white);
+        draw_rectangle(_bx, _by, _bx + 8, _by + 8, true);
+        if (_state == 2) draw_rectangle(_bx + 2, _by + 2, _bx + 6, _by + 6, false);
+        if (_state == 1) draw_rectangle(_bx + 2, _by + 4, _bx + 6, _by + 4, false);
+
+        // the group's colours as little chips, then its name (or the text box while renaming)
+        var _colors = global.editor_groups[_group].colors;
+        for (var c = 0; c < EDITOR_COLOR_COUNT; c++)
+        {
+            var _cx = popup_x + 20 + c * 6;
+            draw_rectangle_color(_cx, _by, _cx + 4, _by + 8, _colors[c], _colors[c], _colors[c], _colors[c], false);
+        }
+
+        var _tx = popup_x + 48;
+        if (_group == rename_group)
+        {
+            var _caret = ((current_time div 500) mod 2 == 0) ? "|" : "";
+            draw_set_color(c_black);
+            draw_rectangle(_tx - 2, _ry + 1, _x2 - 4, _ry + popup_row_h - 2, false);
+            draw_set_color(c_yellow);
+            draw_rectangle(_tx - 2, _ry + 1, _x2 - 4, _ry + popup_row_h - 2, true);
+            draw_text(_tx, _ry + 1, keyboard_string + _caret);
+        }
+        else
+        {
+            draw_set_color(c_white);
+            draw_text(_tx, _ry + 1, global.editor_groups[_group].name);
+        }
+    }
+
+    // scroll hint if there are groups above / below
+    draw_set_color(c_gray);
+    if (popup_scroll > 0)               draw_text(_x2 - 14, popup_y + 2, "^");
+    if (popup_scroll + _shown < _count) draw_text(_x2 - 14, popup_y + popup_header_h + (popup_rows - 1) * popup_row_h, "v");
+
+    draw_set_color(c_aqua);
+    draw_text(popup_x + 6, popup_y + popup_header_h + _shown * popup_row_h + 1, "+ New group");
+}
+
+draw_set_color(c_white);

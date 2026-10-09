@@ -6,9 +6,11 @@
 // every wall has its own outline/base 1/base 2/base 3 colours. two modes:
 //   PLACE  - left mouse paints walls, right mouse erases. new walls get the picker's colours
 //   SELECT - left click / drag a box to select walls (shift adds to the selection), right click
-//            clears it. the picker then edits the selected walls' colours. GROUP makes the
-//            selection share one set of colours (clicking any member selects the whole group),
-//            UNGROUP turns them back into individuals.
+//            clears it. the picker then edits the selected walls' colours. GROUP opens the group
+//            list (like "save to playlist"): tick a group to move the selection into it, untick to
+//            take it back out, "+ New group" makes one. double-click a group's name to rename it.
+//            grouped walls share one set of colours (clicking any member selects the whole group).
+//            UNGROUP turns the selection back into individuals.
 // see the EDITOR_* macros in scr_config.gml.
 
 // disable bilinear filtering so pixel art stays crisp when the viewport is scaled
@@ -51,7 +53,7 @@ for (var i = 0; i < array_length(_wall_rows); i++)
 //   editor_cell_colors - each wall's own colours, or -1 for empty cells
 //   editor_cell_group  - index into editor_groups if the wall is in a group, else -1. a grouped
 //                        wall uses its group's colours instead of its own
-//   editor_groups      - one colour array per group
+//   editor_groups      - one { name, colors } struct per group
 if (!variable_global_exists("editor_colors"))
 {
     global.editor_colors = EDITOR_DEFAULT_COLORS;
@@ -137,7 +139,7 @@ copy_colors = function(_colors)
 cell_colors_at = function(_cx, _cy)
 {
     var _group = global.editor_cell_group[_cx][_cy];
-    if (_group >= 0) return global.editor_groups[_group];
+    if (_group >= 0) return global.editor_groups[_group].colors;
     var _own = global.editor_cell_colors[_cx][_cy];
     return is_array(_own) ? _own : EDITOR_DEFAULT_COLORS;
 };
@@ -165,7 +167,7 @@ picker_set = function(_slot, _color)
             var _group = global.editor_cell_group[_cx][_cy];
             if (_group >= 0)
             {
-                global.editor_groups[_group][_slot] = _color;
+                global.editor_groups[_group].colors[_slot] = _color;
             }
             else
             {
@@ -226,19 +228,57 @@ select_group = function(_group)
     }
 };
 
-// puts every selected wall into one new group. the group starts with the primary wall's colours
-group_selection = function()
+// how much of the selection is in _group: 0 = none of it, 1 = some, 2 = all (the checkbox state)
+group_membership = function(_group)
 {
-    if (sel_count <= 0) return;
+    var _in = 0;
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        {
+            if (sel[_cx][_cy] && global.editor_cell_group[_cx][_cy] == _group) _in++;
+        }
+    }
+    if (_in == 0) return 0;
+    return (_in == sel_count) ? 2 : 1;
+};
 
-    var _group = array_length(global.editor_groups);
-    array_push(global.editor_groups, copy_colors(cell_colors_at(sel_primary[0], sel_primary[1])));
-
+// moves every selected wall into _group (out of whatever group it was in). they take on its colours
+add_selection_to_group = function(_group)
+{
     for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
     {
         for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
         {
             if (sel[_cx][_cy]) global.editor_cell_group[_cx][_cy] = _group;
+        }
+    }
+};
+
+// makes a new group named "Group N", starting with the primary selected wall's colours, and moves
+// the selection into it
+new_group_from_selection = function()
+{
+    if (sel_count <= 0) return;
+
+    var _group = array_length(global.editor_groups);
+    array_push(global.editor_groups, {
+        name   : "Group " + string(_group + 1),
+        colors : copy_colors(cell_colors_at(sel_primary[0], sel_primary[1])),
+    });
+    add_selection_to_group(_group);
+};
+
+// takes the selected walls that are in _group back out of it, as individuals keeping its colours
+remove_selection_from_group = function(_group)
+{
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        {
+            if (!sel[_cx][_cy] || global.editor_cell_group[_cx][_cy] != _group) continue;
+            global.editor_cell_colors[_cx][_cy] = copy_colors(global.editor_groups[_group].colors);
+            global.editor_cell_group[_cx][_cy]  = -1;
         }
     }
 };
@@ -255,6 +295,32 @@ ungroup_selection = function()
             global.editor_cell_group[_cx][_cy]  = -1;
         }
     }
+};
+
+// --- group list popup (GROUP button, SELECT mode) ---
+// a box over the middle of the screen: one row per group (checkbox + name), then "+ New group".
+// scrolls with the mouse wheel if there are more groups than fit. click outside it or ESC to close
+popup_open      = false;
+popup_w         = 200;
+popup_x         = (display_get_gui_width() - popup_w) div 2;
+popup_y         = 24;
+popup_row_h     = 18;
+popup_rows      = 7;   // group rows visible at once
+popup_header_h  = 20;
+popup_h         = popup_header_h + (popup_rows + 1) * popup_row_h + 4; // +1 row for "+ New group"
+popup_scroll    = 0;   // index of the first group row shown
+
+// renaming: double-click a group's name. typing goes through keyboard_string
+rename_group     = -1; // group being renamed, or -1
+last_click_group = -1; // for spotting double-clicks on a name
+last_click_time  = 0;
+
+rename_commit = function()
+{
+    if (rename_group < 0) return;
+    var _name = string_trim(keyboard_string);
+    if (_name != "") global.editor_groups[rename_group].name = _name;
+    rename_group = -1;
 };
 
 // true if the mouse is over a text button drawn at (_x, _y)
