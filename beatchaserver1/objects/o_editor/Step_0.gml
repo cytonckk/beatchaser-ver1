@@ -238,6 +238,12 @@ var _colors = picker_colors(); // undefined in SELECT mode with nothing selected
 
 if (_pressed)
 {
+    // pick which beat's colours to edit (ALL, 1, 2, 3, 4)
+    for (var i = 0; i <= BEATS_PER_MEASURE; i++)
+    {
+        if (button_hit(_mx, _my, beat_button_x(i), swatch_y, (i == 0) ? "ALL" : string(i))) edit_beat = i - 1;
+    }
+
     // pick which colour slot to edit
     for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
     {
@@ -273,7 +279,7 @@ if (!mouse_check_button(mb_left) || is_undefined(_colors)) dragging_slider = -1;
 if (dragging_slider >= 0)
 {
     var _value = round(clamp((_mx - slider_x) / slider_width, 0, 1) * 255);
-    var _c     = _colors[selected_color];
+    var _c     = _colors[view_beat()][selected_color];
     var _rgb   = [colour_get_red(_c), colour_get_green(_c), colour_get_blue(_c)];
     _rgb[dragging_slider] = _value;
     picker_set(selected_color, make_color_rgb(_rgb[0], _rgb[1], _rgb[2]));

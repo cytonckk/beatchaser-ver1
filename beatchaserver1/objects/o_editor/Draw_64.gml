@@ -2,13 +2,14 @@ var _size  = EDITOR_TILE_SIZE;
 var _gui_h = display_get_gui_height();
 var _sy    = round(scroll_y);
 var _defaults = EDITOR_DEFAULT_COLORS;
+var _beat     = view_beat(); // which beat's colours everything shows
 
 // --- map (only the rows on screen) ---
 var _first_row = max(0, _sy div _size);
 var _last_row  = min(EDITOR_MAP_ROWS - 1, (_sy + _gui_h) div _size);
 
 // tiles first, each recoloured with its own colours (the border always uses the defaults)...
-level_draw_cells(_first_row, _last_row, -_sy);
+level_draw_cells(_first_row, _last_row, -_sy, _beat);
 
 // the START tile (not recoloured)
 if (is_array(global.editor_start))
@@ -24,7 +25,7 @@ if (mode == EDITOR_MODE_PLACE && hover_cx >= 0 && tab == EDITOR_TAB_INTERACT && 
 else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
 {
     shader_set(sh_tile_recolor);
-    recolor_apply(global.editor_colors);
+    recolor_apply(global.editor_colors[_beat]);
     if (tab == EDITOR_TAB_WALLS)
     {
         var _left = (selected mod sheet_columns) * _size;
@@ -107,7 +108,7 @@ for (var i = 0; i < EDITOR_TAB_COUNT; i++)
 var _pick_px = -1;
 var _pick_py = 0;
 shader_set(sh_tile_recolor);
-recolor_apply(global.editor_colors);
+recolor_apply(global.editor_colors[_beat]);
 if (tab == EDITOR_TAB_WALLS)
 {
     for (var i = 0; i < array_length(palette); i++)
@@ -165,10 +166,21 @@ draw_set_color(is_array(global.editor_start) ? c_lime : c_dkgray);
 ui_text(play_x, mode_y, "PLAY");
 
 // --- colour picker ---
-// shows the brush in PLACE mode, the primary selected wall in SELECT mode (greyed out if nothing is selected)
-var _colors  = picker_colors();
-var _enabled = (!is_undefined(_colors));
-if (!_enabled) _colors = _defaults;
+// shows the brush in PLACE mode, the primary selected wall in SELECT mode (greyed out if nothing is
+// selected), for the beat being edited
+var _set     = picker_colors();
+var _enabled = (!is_undefined(_set));
+var _colors  = _enabled ? _set[_beat] : _defaults;
+
+// BEAT buttons: ALL, then 1..4. the beat being edited is yellow (all of them while on ALL)
+draw_set_color(c_gray);
+ui_text(beats_x, swatch_y + swatch_size + 2, "BEAT");
+for (var i = 0; i <= BEATS_PER_MEASURE; i++)
+{
+    var _on = (edit_beat == i - 1) || (edit_beat < 0 && i > 0);
+    draw_set_color(_on ? c_yellow : c_gray);
+    ui_text(beat_button_x(i), swatch_y, (i == 0) ? "ALL" : string(i));
+}
 
 var _names = EDITOR_COLOR_NAMES;
 draw_set_alpha(_enabled ? 1 : 0.3);
@@ -249,7 +261,7 @@ if (mode == EDITOR_MODE_SELECT)
         if (_state == 1) draw_line(_bx + 1, _by + 3, _bx + 5, _by + 3);
 
         // the group's colours as little chips, then its name (or the text box while renaming)
-        var _gc = global.editor_groups[_group].colors;
+        var _gc = global.editor_groups[_group].colors[_beat];
         for (var c = 0; c < EDITOR_COLOR_COUNT; c++)
         {
             var _chip_x = palette_x + 10 + c * 4;

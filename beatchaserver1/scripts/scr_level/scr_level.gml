@@ -24,16 +24,50 @@ function level_border_tile(_cx, _cy)
     return (EDITOR_BORDER_TILE_ROW - 1) * _sheet_columns + (_col - 1);
 }
 
-// the colours a piece is drawn with: its group's if it has one, otherwise its own
+// a piece's colours are one [outline, base 1, base 2, base 3] palette per beat of the measure:
+// colors[beat][slot], beat 0..BEATS_PER_MEASURE - 1. in the playtest each piece swaps to the
+// current beat's palette as the beat lands, so pieces can pulse through 4 different looks
+
+// a fresh colour set with every beat on EDITOR_DEFAULT_COLORS
+function level_default_colors()
+{
+    var _set = array_create(BEATS_PER_MEASURE);
+    for (var _beat = 0; _beat < BEATS_PER_MEASURE; _beat++) _set[_beat] = EDITOR_DEFAULT_COLORS;
+    return _set;
+}
+
+// deep copy of a colour set, so editing the copy leaves the original alone
+function level_copy_colors(_set)
+{
+    var _copy = array_create(BEATS_PER_MEASURE);
+    for (var _beat = 0; _beat < BEATS_PER_MEASURE; _beat++)
+    {
+        var _p = _set[_beat];
+        _copy[_beat] = [_p[0], _p[1], _p[2], _p[3]];
+    }
+    return _copy;
+}
+
+// the colour set a piece is drawn with: its group's if it has one, otherwise its own.
+// don't edit the default set this can return for a cell with no colours
 function level_cell_colors(_cx, _cy)
 {
+    static _default = level_default_colors();
     var _group = global.editor_cell_group[_cx][_cy];
     if (_group >= 0) return global.editor_groups[_group].colors;
     var _own = global.editor_cell_colors[_cx][_cy];
-    return is_array(_own) ? _own : EDITOR_DEFAULT_COLORS;
+    return is_array(_own) ? _own : _default;
+}
+
+// one beat's palette of the piece in the cell (_beat is 0-based)
+function level_cell_set_beat(_cx, _cy, _beat)
+{
+    var _set = level_cell_colors(_cx, _cy);
+    return _set[_beat];
 }
 
 // sh_tile_recolor must already be set (shader_set). sets which colours the next tiles drawn get.
+// _colors is one beat's palette ([outline, base 1, base 2, base 3]), not a whole colour set.
 // only draw sprites while the shader is set: plain shapes and text would get recoloured too
 // (they sample a white texture, which counts as the outline colour)
 function level_recolor_apply(_colors)
@@ -86,9 +120,9 @@ function level_draw_start(_x, _y, _alpha = 1)
 }
 
 // draws map rows _first_row.._last_row (border, walls, conveyors, decorations), each recoloured
-// with its own colours (the border always uses the defaults). cell (cx, cy) lands at
-// (cx * size, cy * size + _y_offset). sets and resets sh_tile_recolor itself
-function level_draw_cells(_first_row, _last_row, _y_offset)
+// with its own colours for beat _beat (0-based; the border always uses the defaults). cell
+// (cx, cy) lands at (cx * size, cy * size + _y_offset). sets and resets sh_tile_recolor itself
+function level_draw_cells(_first_row, _last_row, _y_offset, _beat)
 {
     var _size     = EDITOR_TILE_SIZE;
     var _defaults = EDITOR_DEFAULT_COLORS;
@@ -108,17 +142,17 @@ function level_draw_cells(_first_row, _last_row, _y_offset)
             }
             else if (global.editor_deco[_cx][_cy] >= 0)
             {
-                level_recolor_apply(level_cell_colors(_cx, _cy));
+                level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
                 level_draw_deco(global.editor_deco[_cx][_cy], _x, _y);
             }
             else if (global.editor_interact[_cx][_cy] >= 0)
             {
-                level_recolor_apply(level_cell_colors(_cx, _cy));
+                level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
                 level_draw_conveyor(global.editor_interact[_cx][_cy], _x, _y);
             }
             else if (global.editor_map[_cx][_cy] >= 0)
             {
-                level_recolor_apply(level_cell_colors(_cx, _cy));
+                level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
                 level_draw_wall(global.editor_map[_cx][_cy], _x, _y);
             }
         }

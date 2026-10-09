@@ -7,7 +7,10 @@
 //
 // a cell holds one piece - a wall, an interactable (conveyor belt or the START tile) or a decoration - or nothing.
 // placing a piece replaces whatever was there.
-// every piece has its own outline/base 1/base 2/base 3 colours. two modes:
+// every piece has its own outline/base 1/base 2/base 3 colours - one set for each of the 4 beats
+// of the measure, which the playtest swaps between on the beat. the BEAT buttons next to the
+// colour swatches pick which beat's colours the picker edits (and the map shows); ALL edits every
+// beat at once. two modes:
 //   PLACE  - left mouse paints whatever the open palette tab has picked, right mouse erases.
 //            new pieces get the picker's colours. R rotates the conveyor brush
 //   SELECT - (as below, for walls and conveyors alike). R rotates the selected conveyors
@@ -107,7 +110,8 @@ for (var i = 0; i < array_length(_wall_rows); i++)
     });
 }
 
-// colours are [outline, base 1, base 2, base 3]. all of this is kept for the session like the map:
+// colours are colour sets: one [outline, base 1, base 2, base 3] per beat (see scr_level.gml).
+// all of this is kept for the session like the map:
 //   editor_colors      - the brush: what newly placed walls start with (edited in PLACE mode)
 //   editor_cell_colors - each wall's own colours, or -1 for empty cells
 //   editor_cell_group  - index into editor_groups if the wall is in a group, else -1. a grouped
@@ -115,7 +119,7 @@ for (var i = 0; i < array_length(_wall_rows); i++)
 //   editor_groups      - one { name, colors } struct per group
 if (!variable_global_exists("editor_colors"))
 {
-    global.editor_colors = EDITOR_DEFAULT_COLORS;
+    global.editor_colors = level_default_colors();
 }
 if (!variable_global_exists("editor_cell_colors"))
 {
@@ -169,6 +173,9 @@ swatch_y        = mode_y + 14;
 swatch_size     = 10;
 swatch_spacing  = 16;
 selected_color  = 0;  // which colour slot (outline / base 1-3) the sliders are editing
+edit_beat       = -1; // which beat's colours the picker edits (0-based), or -1 for ALL of them
+beats_x         = palette_x + 70; // BEAT buttons (ALL 1 2 3 4), right of the swatches
+beats_spacing   = 10;
 slider_x        = palette_x + 8;
 slider_y        = swatch_y + 24; // R, then G and B below it
 slider_spacing  = 9;
@@ -196,13 +203,22 @@ draw_sheet_tile = level_draw_wall;
 draw_deco       = level_draw_deco;
 draw_conveyor   = level_draw_conveyor;
 
-copy_colors = function(_colors)
+copy_colors = level_copy_colors;
+
+// the beat the map and picker show: the one being edited, or beat 1 while editing ALL
+view_beat = function()
 {
-    return [_colors[0], _colors[1], _colors[2], _colors[3]];
+    return max(edit_beat, 0);
+};
+
+// x of BEAT button _i: 0 is ALL, 1..BEATS_PER_MEASURE are the beats
+beat_button_x = function(_i)
+{
+    return (_i == 0) ? beats_x : beats_x + 8 + _i * beats_spacing;
 };
 
 // what the colour picker shows and edits: the brush in PLACE mode, the primary selected wall in
-// SELECT mode (undefined if nothing is selected)
+// SELECT mode (undefined if nothing is selected). this is the whole colour set, index it by beat
 picker_colors = function()
 {
     if (mode == EDITOR_MODE_PLACE) return global.editor_colors;
@@ -210,11 +226,12 @@ picker_colors = function()
     return cell_colors_at(sel_primary[0], sel_primary[1]);
 };
 
-// sets one colour slot to _color on everything the picker is editing. in SELECT mode that's every
-// selected wall - grouped walls change their group, so the rest of the group follows
+// sets one colour slot to _color on everything the picker is editing, for the beat being edited
+// (every beat if ALL). in SELECT mode that's every selected wall - grouped walls change their
+// group, so the rest of the group follows
 picker_set = function(_slot, _color)
 {
-    if (mode == EDITOR_MODE_PLACE) { global.editor_colors[_slot] = _color; return; }
+    if (mode == EDITOR_MODE_PLACE) { set_beat_color(global.editor_colors, _slot, _color); return; }
 
     for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
     {
@@ -224,13 +241,26 @@ picker_set = function(_slot, _color)
             var _group = global.editor_cell_group[_cx][_cy];
             if (_group >= 0)
             {
-                global.editor_groups[_group].colors[_slot] = _color;
+                set_beat_color(global.editor_groups[_group].colors, _slot, _color);
             }
             else
             {
-                if (!is_array(global.editor_cell_colors[_cx][_cy])) global.editor_cell_colors[_cx][_cy] = EDITOR_DEFAULT_COLORS;
-                global.editor_cell_colors[_cx][_cy][_slot] = _color;
+                if (!is_array(global.editor_cell_colors[_cx][_cy])) global.editor_cell_colors[_cx][_cy] = level_default_colors();
+                set_beat_color(global.editor_cell_colors[_cx][_cy], _slot, _color);
             }
+        }
+    }
+};
+
+// sets slot _slot of colour set _set to _color on the edited beat, or on every beat for ALL
+set_beat_color = function(_set, _slot, _color)
+{
+    for (var _beat = 0; _beat < BEATS_PER_MEASURE; _beat++)
+    {
+        if (edit_beat < 0 || edit_beat == _beat)
+        {
+            var _palette = _set[_beat];
+            _palette[@ _slot] = _color; // @ writes into the set itself, not a copy
         }
     }
 };
