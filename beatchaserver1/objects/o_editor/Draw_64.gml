@@ -12,7 +12,7 @@ for (var _cy = _first_row; _cy <= _last_row; _cy++)
     {
         var _x = _cx * _size;
         var _y = _cy * _size - _sy;
-        var _tile = is_border_cell(_cx, _cy) ? border_tile : global.editor_map[_cx][_cy];
+        var _tile = is_border_cell(_cx, _cy) ? border_tile_at(_cx, _cy) : global.editor_map[_cx][_cy];
 
         if (_tile >= 0)
         {

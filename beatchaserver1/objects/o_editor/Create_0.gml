@@ -12,7 +12,6 @@ display_set_gui_size(camera_get_view_width(view_camera[0]), camera_get_view_heig
 
 // tiles are stored as an index into the sheet: (row - 1) * sheet_columns + (column - 1), or -1 for empty
 sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
-border_tile   = (EDITOR_BORDER_TILE_ROW - 1) * sheet_columns + (EDITOR_BORDER_TILE_COL - 1);
 
 // the map lives in a global so it survives leaving the editor and coming back (for this session only)
 if (!variable_global_exists("editor_map"))
@@ -58,6 +57,22 @@ hover_cy = -1;
 is_border_cell = function(_cx, _cy)
 {
     return (_cx == 0 || _cy == 0 || _cx == EDITOR_MAP_COLUMNS - 1 || _cy == EDITOR_MAP_ROWS - 1);
+};
+
+// which row-3 border tile goes in a border cell, depending on which corner / edge it's on
+border_tile_at = function(_cx, _cy)
+{
+    var _left   = (_cx == 0);
+    var _right  = (_cx == EDITOR_MAP_COLUMNS - 1);
+    var _top    = (_cy == 0);
+    var _bottom = (_cy == EDITOR_MAP_ROWS - 1);
+
+    var _col;
+    if (_top)         _col = _left ? EDITOR_BORDER_COL_TOP_LEFT    : (_right ? EDITOR_BORDER_COL_TOP_RIGHT    : EDITOR_BORDER_COL_TOP);
+    else if (_bottom) _col = _left ? EDITOR_BORDER_COL_BOTTOM_LEFT : (_right ? EDITOR_BORDER_COL_BOTTOM_RIGHT : EDITOR_BORDER_COL_BOTTOM);
+    else              _col = _left ? EDITOR_BORDER_COL_LEFT : EDITOR_BORDER_COL_RIGHT;
+
+    return (EDITOR_BORDER_TILE_ROW - 1) * sheet_columns + (_col - 1);
 };
 
 draw_sheet_tile = function(_tile, _x, _y)
