@@ -19,6 +19,12 @@ for (var _cy = _first_row; _cy <= _last_row; _cy++)
             _tile = border_tile_at(_cx, _cy);
             recolor_apply(_defaults);
         }
+        else if (is_conveyor_at(_cx, _cy))
+        {
+            recolor_apply(cell_colors_at(_cx, _cy));
+            draw_conveyor(global.editor_interact[_cx][_cy], _cx * _size, _cy * _size - _sy);
+            continue;
+        }
         else
         {
             _tile = global.editor_map[_cx][_cy];
@@ -29,13 +35,20 @@ for (var _cy = _first_row; _cy <= _last_row; _cy++)
     }
 }
 
-// PLACE mode hover preview: ghost of the selected style in the brush colours
+// PLACE mode hover preview: ghost of what the open tab paints, in the brush colours
 if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
 {
     recolor_apply(global.editor_colors);
-    var _left = (selected mod sheet_columns) * _size;
-    var _top  = (selected div sheet_columns) * _size;
-    draw_sprite_part_ext(EDITOR_TILESET, 0, _left, _top, _size, _size, hover_cx * _size, hover_cy * _size - _sy, 1, 1, c_white, 0.5);
+    if (tab == EDITOR_TAB_WALLS)
+    {
+        var _left = (selected mod sheet_columns) * _size;
+        var _top  = (selected div sheet_columns) * _size;
+        draw_sprite_part_ext(EDITOR_TILESET, 0, _left, _top, _size, _size, hover_cx * _size, hover_cy * _size - _sy, 1, 1, c_white, 0.5);
+    }
+    else
+    {
+        draw_conveyor(conveyor_dir, hover_cx * _size, hover_cy * _size - _sy, 0.5);
+    }
 }
 shader_reset();
 
@@ -46,7 +59,7 @@ for (var _cy = _first_row; _cy <= _last_row; _cy++)
     for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
     {
         // faint grid on empty cells so it's clear where tiles snap to
-        if (is_border_cell(_cx, _cy) || global.editor_map[_cx][_cy] >= 0) continue;
+        if (is_border_cell(_cx, _cy) || is_filled_at(_cx, _cy)) continue;
         var _x = _cx * _size;
         var _y = _cy * _size - _sy;
         draw_rectangle_color(_x, _y, _x + _size - 1, _y + _size - 1, c_white, c_white, c_white, c_white, true);
@@ -92,25 +105,40 @@ draw_rectangle(map_width, 0, display_get_gui_width(), _gui_h, false);
 draw_set_color(c_dkgray);
 draw_line(map_width, 0, map_width, _gui_h);
 
-draw_set_color(c_white);
+// palette tabs
+draw_set_color((tab == EDITOR_TAB_WALLS) ? c_yellow : c_gray);
 ui_text(palette_x, 3, "WALLS");
+draw_set_color((tab == EDITOR_TAB_INTERACT) ? c_yellow : c_gray);
+ui_text(palette_x + tab_spacing, 3, "INTERACT");
 
+// the open tab's palette, in the brush colours, with the picked one outlined
+var _pick_px = -1;
 shader_set(sh_tile_recolor);
 recolor_apply(global.editor_colors);
-for (var i = 0; i < array_length(palette); i++)
+if (tab == EDITOR_TAB_WALLS)
 {
-    var _p = palette[i];
-    draw_sheet_tile(_p.tile, palette_x + _p.px * _size, palette_y + _p.py * _size);
+    for (var i = 0; i < array_length(palette); i++)
+    {
+        var _p = palette[i];
+        draw_sheet_tile(_p.tile, palette_x + _p.px * _size, palette_y + _p.py * _size);
+        if (_p.tile == selected) _pick_px = _p.px;
+    }
+}
+else
+{
+    for (var i = 0; i < array_length(interact_palette); i++)
+    {
+        var _p = interact_palette[i];
+        draw_conveyor(_p.dir, palette_x + _p.px * _size, palette_y + _p.py * _size);
+        if (_p.dir == conveyor_dir) _pick_px = _p.px;
+    }
 }
 shader_reset();
 
-for (var i = 0; i < array_length(palette); i++)
+if (_pick_px >= 0)
 {
-    var _p = palette[i];
-    if (_p.tile != selected) continue;
-    var _px = palette_x + _p.px * _size;
-    var _py = palette_y + _p.py * _size;
-    draw_rectangle_color(_px, _py, _px + _size - 1, _py + _size - 1, c_yellow, c_yellow, c_yellow, c_yellow, true);
+    var _px = palette_x + _pick_px * _size;
+    draw_rectangle_color(_px, palette_y, _px + _size - 1, palette_y + _size - 1, c_yellow, c_yellow, c_yellow, c_yellow, true);
 }
 
 // mode buttons

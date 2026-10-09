@@ -12,6 +12,7 @@
     {"name":"o_spike","order":3,"path":"objects/o_spike/o_spike.yy",},
     {"name":"snd_music","order":1,"path":"sounds/snd_music/snd_music.yy",},
     {"name":"character_sprites","order":8,"path":"sprites/character_sprites/character_sprites.yy",},
+    {"name":"deco_tiles","order":11,"path":"sprites/deco_tiles/deco_tiles.yy",},
     {"name":"default_tiles","order":9,"path":"sprites/default_tiles/default_tiles.yy",},
     {"name":"interact_tiles","order":10,"path":"sprites/interact_tiles/interact_tiles.yy",},
     {"name":"spr_arrow","order":11,"path":"sprites/spr_arrow/spr_arrow.yy",},

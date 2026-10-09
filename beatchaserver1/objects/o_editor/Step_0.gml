@@ -27,6 +27,17 @@ if (_new_mode != mode)
     box_dragging = false;
 }
 
+// --- palette tabs ---
+if (_pressed && button_hit(_mx, _my, palette_x, 3, "WALLS"))                 tab = EDITOR_TAB_WALLS;
+if (_pressed && button_hit(_mx, _my, palette_x + tab_spacing, 3, "INTERACT")) tab = EDITOR_TAB_INTERACT;
+
+// --- R rotates: the conveyor brush in PLACE mode, the selected conveyors in SELECT mode ---
+if (keyboard_check_pressed(ord("R")))
+{
+    if (mode == EDITOR_MODE_PLACE) conveyor_dir = rotate_dir(conveyor_dir);
+    else                           rotate_selection();
+}
+
 // --- scroll the map (or the group list, if the mouse is over it) ---
 var _wheel = mouse_wheel_down() - mouse_wheel_up();
 var _over_list = (mode == EDITOR_MODE_SELECT && _mx >= map_width && _my >= list_y);
@@ -72,8 +83,12 @@ if (mode == EDITOR_MODE_PLACE)
     // paint / erase
     if (hover_cx >= 0)
     {
-        if (mouse_check_button(mb_left))  set_wall(_cx, _cy, selected);
-        if (mouse_check_button(mb_right)) set_wall(_cx, _cy, -1);
+        if (mouse_check_button(mb_left))
+        {
+            if (tab == EDITOR_TAB_WALLS) set_wall(_cx, _cy, selected);
+            else                         set_conveyor(_cx, _cy, conveyor_dir);
+        }
+        if (mouse_check_button(mb_right)) erase_cell(_cx, _cy);
     }
 }
 else
@@ -95,7 +110,7 @@ else
         if (!keyboard_check(vk_shift)) select_clear();
 
         var _single = (box_start[0] == box_end[0] && box_start[1] == box_end[1]);
-        var _group  = _single && is_wall_at(box_end[0], box_end[1]) ? global.editor_cell_group[box_end[0]][box_end[1]] : -1;
+        var _group  = _single && is_filled_at(box_end[0], box_end[1]) ? global.editor_cell_group[box_end[0]][box_end[1]] : -1;
 
         if (_group >= 0)
         {
@@ -158,18 +173,24 @@ else
     }
 }
 
-// --- pick a wall style from the palette ---
-if (_pressed)
+// --- pick from the open tab's palette (a wall style, or a conveyor direction) ---
+if (_pressed && _my >= palette_y)
 {
     var _px = floor((_mx - palette_x) / EDITOR_TILE_SIZE);
     var _py = floor((_my - palette_y) / EDITOR_TILE_SIZE);
 
-    for (var i = 0; i < array_length(palette); i++)
+    if (tab == EDITOR_TAB_WALLS)
     {
-        if (palette[i].px == _px && palette[i].py == _py)
+        for (var i = 0; i < array_length(palette); i++)
         {
-            selected = palette[i].tile;
-            break;
+            if (palette[i].px == _px && palette[i].py == _py) { selected = palette[i].tile; break; }
+        }
+    }
+    else
+    {
+        for (var i = 0; i < array_length(interact_palette); i++)
+        {
+            if (interact_palette[i].px == _px && interact_palette[i].py == _py) { conveyor_dir = interact_palette[i].dir; break; }
         }
     }
 }

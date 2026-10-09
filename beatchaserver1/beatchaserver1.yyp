@@ -52,6 +52,7 @@
     {"id":{"name":"sh_tile_recolor","path":"shaders/sh_tile_recolor/sh_tile_recolor.yy",},},
     {"id":{"name":"snd_music","path":"sounds/snd_music/snd_music.yy",},},
     {"id":{"name":"character_sprites","path":"sprites/character_sprites/character_sprites.yy",},},
+    {"id":{"name":"deco_tiles","path":"sprites/deco_tiles/deco_tiles.yy",},},
     {"id":{"name":"default_tiles","path":"sprites/default_tiles/default_tiles.yy",},},
     {"id":{"name":"interact_tiles","path":"sprites/interact_tiles/interact_tiles.yy",},},
     {"id":{"name":"spr_arrow","path":"sprites/spr_arrow/spr_arrow.yy",},},

@@ -252,6 +252,17 @@ function ease_out_elastic(t)
 #macro EDITOR_DOUBLE_CLICK_MS 400     // max ms between clicks on a group name to start renaming it
 #macro EDITOR_GROUP_NAME_MAX  16      // max characters in a group name
 #macro EDITOR_UI_TEXT_SCALE  0.5     // size of the editor panel's text (1 = the default font's size)
+#macro EDITOR_TAB_WALLS    0          // palette tabs (see o_editor)
+#macro EDITOR_TAB_INTERACT 1
+
+// --- level editor interactables (INTERACT tab, see o_editor) ---
+// conveyor belts come from row EDITOR_CONVEYOR_TILE_ROW of EDITOR_INTERACT_TILESET, one column per
+// direction. directions are stored as 0 right, 1 up, 2 left, 3 down; R rotates clockwise
+// (right -> down -> left -> up). like walls they use the 4 editor colours, so they can be
+// recoloured, selected, grouped and moved the same way. 1-based rows/columns.
+#macro EDITOR_INTERACT_TILESET interact_tiles
+#macro EDITOR_CONVEYOR_TILE_ROW 5
+#macro EDITOR_CONVEYOR_COLS [1, 2, 3, 4] // columns for right, up, left, down
 
 // --- level editor colours (see o_editor, sh_tile_recolor) ---
 // default_tiles is drawn in exactly these 4 colours. the editor swaps each one for a colour the

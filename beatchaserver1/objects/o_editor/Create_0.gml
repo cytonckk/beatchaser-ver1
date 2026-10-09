@@ -1,11 +1,14 @@
 // --- level editor ---
-// left side: the map, scrolls vertically. right side: the wall tile palette, the mode buttons,
+// left side: the map, scrolls vertically. right side: the palette (WALLS / INTERACT tabs), the mode buttons,
 // then the colour picker (click a swatch, drag its R/G/B sliders - the tiles are recoloured by
 // sh_tile_recolor). mouse wheel / W S (or the arrow keys) scrolls, Q switches mode, ESC goes back to the menu.
 //
-// every wall has its own outline/base 1/base 2/base 3 colours. two modes:
-//   PLACE  - left mouse paints walls, right mouse erases. new walls get the picker's colours
-//   SELECT - left click / drag a box to select walls (shift adds to the selection), right click
+// a cell holds a wall, an interactable (conveyor belt) or nothing - placing one replaces the other.
+// every piece has its own outline/base 1/base 2/base 3 colours. two modes:
+//   PLACE  - left mouse paints whatever the open palette tab has picked, right mouse erases.
+//            new pieces get the picker's colours. R rotates the conveyor brush
+//   SELECT - (as below, for walls and conveyors alike). R rotates the selected conveyors
+//            left click / drag a box to select walls (shift adds to the selection), right click
 //            clears it. WASD moves the selected walls one cell (only if every one of them lands on
 //            an empty cell or a cell another selected wall is leaving). the picker then edits the selected walls' colours. the group list at the
 //            bottom of the panel works like "save to playlist": tick a group to move the selection
@@ -33,6 +36,29 @@ if (!variable_global_exists("editor_map"))
     {
         global.editor_map[_cx] = array_create(EDITOR_MAP_ROWS, -1);
     }
+}
+
+// interactables layer: conveyor direction (0 right, 1 up, 2 left, 3 down) per cell, or -1
+if (!variable_global_exists("editor_interact"))
+{
+    global.editor_interact = array_create(EDITOR_MAP_COLUMNS);
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        global.editor_interact[_cx] = array_create(EDITOR_MAP_ROWS, -1);
+    }
+}
+
+interact_columns = sprite_get_width(EDITOR_INTERACT_TILESET) div EDITOR_TILE_SIZE;
+
+// which palette tab is open - it's also what PLACE mode paints
+tab = EDITOR_TAB_WALLS;
+
+// INTERACT palette: all four conveyor directions side by side. conveyor_dir is the brush direction
+conveyor_dir = 0;
+interact_palette = [];
+for (var _dir = 0; _dir < 4; _dir++)
+{
+    array_push(interact_palette, { dir : _dir, px : _dir, py : 0 });
 }
 
 // palette: one entry per wall style, shown as its standalone piece (column 1). since walls
@@ -93,6 +119,9 @@ map_height    = EDITOR_MAP_ROWS * EDITOR_TILE_SIZE;
 palette_x     = map_width + 8;
 palette_y     = 12;
 panel_right   = display_get_gui_width() - 6; // right edge of the panel's contents
+
+// tab buttons, above the palette
+tab_spacing     = 40;
 
 // mode buttons, under the palette (text buttons, see button_hit)
 mode_y          = 32;
@@ -200,7 +229,7 @@ select_clear = function()
 
 select_cell = function(_cx, _cy)
 {
-    if (!is_wall_at(_cx, _cy) || sel[_cx][_cy]) return;
+    if (!is_filled_at(_cx, _cy) || sel[_cx][_cy]) return;
     sel[_cx][_cy] = true;
     sel_count++;
     if (sel_primary[0] < 0) sel_primary = [_cx, _cy];
@@ -255,12 +284,13 @@ move_selection = function(_dx, _dy)
             var _ty = _cy + _dy;
             if (_tx < 0 || _ty < 0 || _tx >= EDITOR_MAP_COLUMNS || _ty >= EDITOR_MAP_ROWS) return false;
             if (is_border_cell(_tx, _ty)) return false;
-            if (global.editor_map[_tx][_ty] >= 0 && !sel[_tx][_ty]) return false;
+            if (is_filled_at(_tx, _ty) && !sel[_tx][_ty]) return false;
 
             array_push(_moving, {
                 x      : _cx,
                 y      : _cy,
                 tile   : global.editor_map[_cx][_cy],
+                dir    : global.editor_interact[_cx][_cy],
                 colors : global.editor_cell_colors[_cx][_cy],
                 group  : global.editor_cell_group[_cx][_cy],
             });
@@ -272,6 +302,7 @@ move_selection = function(_dx, _dy)
     {
         var _m = _moving[i];
         global.editor_map[_m.x][_m.y]         = -1;
+        global.editor_interact[_m.x][_m.y]    = -1;
         global.editor_cell_colors[_m.x][_m.y] = -1;
         global.editor_cell_group[_m.x][_m.y]  = -1;
         sel[_m.x][_m.y] = false;
@@ -282,6 +313,7 @@ move_selection = function(_dx, _dy)
         var _tx = _m.x + _dx;
         var _ty = _m.y + _dy;
         global.editor_map[_tx][_ty]         = _m.tile;
+        global.editor_interact[_tx][_ty]    = _m.dir;
         global.editor_cell_colors[_tx][_ty] = _m.colors;
         global.editor_cell_group[_tx][_ty]  = _m.group;
         sel[_tx][_ty] = true;
@@ -425,6 +457,66 @@ border_tile_at = function(_cx, _cy)
     return (EDITOR_BORDER_TILE_ROW - 1) * sheet_columns + (_col - 1);
 };
 
+is_conveyor_at = function(_cx, _cy)
+{
+    if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
+    return (global.editor_interact[_cx][_cy] >= 0);
+};
+
+// anything (wall or interactable) in the cell
+is_filled_at = function(_cx, _cy)
+{
+    return is_wall_at(_cx, _cy) || is_conveyor_at(_cx, _cy);
+};
+
+// clockwise: right -> down -> left -> up
+rotate_dir = function(_dir)
+{
+    return (_dir + 3) mod 4;
+};
+
+// places a conveyor facing _dir, replacing a wall if there is one. new conveyors get the brush colours
+set_conveyor = function(_cx, _cy, _dir)
+{
+    if (global.editor_interact[_cx][_cy] == _dir) return;
+
+    var _was_empty = !is_filled_at(_cx, _cy);
+    if (is_wall_at(_cx, _cy)) set_wall(_cx, _cy, -1);
+
+    global.editor_interact[_cx][_cy] = _dir;
+
+    // turning an existing conveyor keeps its colours/group; a new one starts with the brush
+    if (_was_empty || !is_array(global.editor_cell_colors[_cx][_cy]))
+    {
+        global.editor_cell_group[_cx][_cy]  = -1;
+        global.editor_cell_colors[_cx][_cy] = copy_colors(global.editor_colors);
+    }
+};
+
+// clears whatever is in the cell
+erase_cell = function(_cx, _cy)
+{
+    if (is_wall_at(_cx, _cy)) { set_wall(_cx, _cy, -1); return; }
+    if (!is_conveyor_at(_cx, _cy)) return;
+
+    global.editor_interact[_cx][_cy]    = -1;
+    global.editor_cell_group[_cx][_cy]  = -1;
+    global.editor_cell_colors[_cx][_cy] = -1;
+    select_cell_remove(_cx, _cy);
+};
+
+// R in SELECT mode: turns every selected conveyor clockwise (walls are left alone)
+rotate_selection = function()
+{
+    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    {
+        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        {
+            if (sel[_cx][_cy] && is_conveyor_at(_cx, _cy)) global.editor_interact[_cx][_cy] = rotate_dir(global.editor_interact[_cx][_cy]);
+        }
+    }
+};
+
 is_wall_at = function(_cx, _cy)
 {
     if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
@@ -458,6 +550,7 @@ set_wall = function(_cx, _cy, _tile)
     if (_new < 0 ? (_old < 0) : (_old >= 0 && _old div sheet_columns == _new div sheet_columns)) return;
 
     global.editor_map[_cx][_cy] = _new;
+    if (_new >= 0) global.editor_interact[_cx][_cy] = -1; // a wall replaces a conveyor
 
     // a new wall (or a restyled one) is its own individual with the brush colours
     global.editor_cell_group[_cx][_cy]  = -1;
@@ -476,4 +569,12 @@ draw_sheet_tile = function(_tile, _x, _y)
     var _left = (_tile mod sheet_columns) * EDITOR_TILE_SIZE;
     var _top  = (_tile div sheet_columns) * EDITOR_TILE_SIZE;
     draw_sprite_part(EDITOR_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y);
+};
+
+draw_conveyor = function(_dir, _x, _y, _alpha = 1)
+{
+    var _cols = EDITOR_CONVEYOR_COLS;
+    var _left = (_cols[_dir] - 1) * EDITOR_TILE_SIZE;
+    var _top  = (EDITOR_CONVEYOR_TILE_ROW - 1) * EDITOR_TILE_SIZE;
+    draw_sprite_part_ext(EDITOR_INTERACT_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
 };
