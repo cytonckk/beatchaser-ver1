@@ -23,8 +23,8 @@ if (_mx >= 0 && _mx < map_width && dragging_slider < 0)
         hover_cx = _cx;
         hover_cy = _cy;
 
-        if (mouse_check_button(mb_left))  global.editor_map[_cx][_cy] = selected;
-        if (mouse_check_button(mb_right)) global.editor_map[_cx][_cy] = -1;
+        if (mouse_check_button(mb_left))  set_wall(_cx, _cy, selected);
+        if (mouse_check_button(mb_right)) set_wall(_cx, _cy, -1);
     }
 }
 

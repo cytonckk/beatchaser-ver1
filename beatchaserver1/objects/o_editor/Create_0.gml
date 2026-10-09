@@ -11,7 +11,8 @@ gpu_set_texfilter(false);
 // rm_editor's view is 400x225 so there's room for the palette next to the 256px wide map
 display_set_gui_size(camera_get_view_width(view_camera[0]), camera_get_view_height(view_camera[0]));
 
-// tiles are stored as an index into the sheet: (row - 1) * sheet_columns + (column - 1), or -1 for empty
+// tiles are stored as an index into the sheet: (row - 1) * sheet_columns + (column - 1), or -1 for empty.
+// for walls that index is the auto-tiled piece, so the row says which wall style it is
 sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
 
 // the map lives in a global so it survives leaving the editor and coming back (for this session only)
@@ -24,23 +25,18 @@ if (!variable_global_exists("editor_map"))
     }
 }
 
-// palette: every wall tile, wrapped every EDITOR_PALETTE_COLUMNS columns. each wrapped chunk keeps
-// the wall rows stacked together like they are in the sheet, so matching pieces stay next to each other
+// palette: one entry per wall style, shown as its standalone piece (column 1). since walls
+// auto-tile, picking a style is all the player needs to do - the column gets worked out per cell
 palette = [];
 var _wall_rows = EDITOR_WALL_TILE_ROWS;
-var _row_count = array_length(_wall_rows);
 
-for (var _col = 1; _col <= EDITOR_WALL_TILE_COL_COUNT; _col++)
+for (var i = 0; i < array_length(_wall_rows); i++)
 {
-    var _chunk = (_col - 1) div EDITOR_PALETTE_COLUMNS;
-    for (var i = 0; i < _row_count; i++)
-    {
-        array_push(palette, {
-            tile : (_wall_rows[i] - 1) * sheet_columns + (_col - 1),
-            px   : (_col - 1) mod EDITOR_PALETTE_COLUMNS,
-            py   : _chunk * _row_count + i,
-        });
-    }
+    array_push(palette, {
+        tile : (_wall_rows[i] - 1) * sheet_columns,
+        px   : i,
+        py   : 0,
+    });
 }
 
 // player's colours (outline, base 1, base 2, base 3), also kept for the session like the map
@@ -123,6 +119,46 @@ border_tile_at = function(_cx, _cy)
     else              _col = _left ? EDITOR_BORDER_COL_LEFT : EDITOR_BORDER_COL_RIGHT;
 
     return (EDITOR_BORDER_TILE_ROW - 1) * sheet_columns + (_col - 1);
+};
+
+is_wall_at = function(_cx, _cy)
+{
+    if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
+    if (is_border_cell(_cx, _cy)) return false;
+    return (global.editor_map[_cx][_cy] >= 0);
+};
+
+// re-picks the auto-tiled piece for one wall cell from its neighbours (see the table in scr_config.gml).
+// keeps the cell's wall style (its row), only changes the column. does nothing to empty cells
+autotile_cell = function(_cx, _cy)
+{
+    if (!is_wall_at(_cx, _cy)) return;
+
+    var _mask = is_wall_at(_cx + 1, _cy)
+              | (is_wall_at(_cx, _cy - 1) << 1)
+              | (is_wall_at(_cx - 1, _cy) << 2)
+              | (is_wall_at(_cx, _cy + 1) << 3);
+
+    var _row = global.editor_map[_cx][_cy] div sheet_columns;
+    global.editor_map[_cx][_cy] = _row * sheet_columns + _mask;
+};
+
+// places (_tile >= 0, any piece of the wall style to use) or erases (-1) a wall, then re-tiles it
+// and its 4 neighbours, since each of them may have just gained or lost a connection
+set_wall = function(_cx, _cy, _tile)
+{
+    var _old = global.editor_map[_cx][_cy];
+    var _new = (_tile < 0) ? -1 : (_tile div sheet_columns) * sheet_columns;
+
+    // already this style (or already empty)? nothing changes, so skip the re-tiling while click-dragging
+    if (_new < 0 ? (_old < 0) : (_old >= 0 && _old div sheet_columns == _new div sheet_columns)) return;
+
+    global.editor_map[_cx][_cy] = _new;
+    autotile_cell(_cx, _cy);
+    autotile_cell(_cx - 1, _cy);
+    autotile_cell(_cx + 1, _cy);
+    autotile_cell(_cx, _cy - 1);
+    autotile_cell(_cx, _cy + 1);
 };
 
 draw_sheet_tile = function(_tile, _x, _y)

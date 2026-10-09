@@ -222,8 +222,16 @@ function ease_out_elastic(t)
 // paints a level out of 16x16 tiles from EDITOR_TILESET. the outermost ring of cells is the map
 // border: it's always filled from row EDITOR_BORDER_TILE_ROW (corners, edges and sides each get their
 // own tile, picked by the EDITOR_BORDER_COL_* columns below) and can't be painted over.
-// every tile in rows EDITOR_WALL_TILE_ROWS (columns 1..EDITOR_WALL_TILE_COL_COUNT) shows up in the
-// palette on the right for the player to paint with. all rows/columns are 1-based.
+// each row in EDITOR_WALL_TILE_ROWS is one wall style the player can paint with (picked from the
+// palette on the right). walls auto-tile: which of the row's 16 columns a wall cell uses depends on
+// which of its 4 neighbours are also walls. each neighbour adds a bit - right 1, up 2, left 4,
+// down 8 - and the column is that sum + 1, so:
+//   1 none          5 L            9 D            13 L+D
+//   2 R             6 L+R         10 D+R          14 L+R+D
+//   3 U             7 U+L         11 U+D          15 U+L+D
+//   4 U+R           8 U+L+R       12 U+R+D        16 all four
+// walls of either style connect to each other; the border doesn't count as a neighbour.
+// all rows/columns are 1-based.
 #macro EDITOR_TILESET default_tiles
 #macro EDITOR_TILE_SIZE 16
 #macro EDITOR_MAP_COLUMNS 16          // map width in cells, border included (same as rm_game)
@@ -238,8 +246,6 @@ function ease_out_elastic(t)
 #macro EDITOR_BORDER_COL_RIGHT        7 // repeated down the right side
 #macro EDITOR_BORDER_COL_LEFT         8 // repeated down the left side
 #macro EDITOR_WALL_TILE_ROWS [4, 5]
-#macro EDITOR_WALL_TILE_COL_COUNT 16  // columns of art in the wall rows
-#macro EDITOR_PALETTE_COLUMNS 8       // palette wraps after this many tiles
 #macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
 
 // --- level editor colours (see o_editor, sh_tile_recolor) ---
