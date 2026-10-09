@@ -1,0 +1,161 @@
+// --- level drawing shared by the editor (o_editor) and the playtest (o_playtest) ---
+// both read the map straight out of the editor's globals (global.editor_map etc, see o_editor's
+// Create event), so the playtest looks exactly like what was painted.
+
+function level_is_border(_cx, _cy)
+{
+    return (_cx == 0 || _cy == 0 || _cx == EDITOR_MAP_COLUMNS - 1 || _cy == EDITOR_MAP_ROWS - 1);
+}
+
+// which row-3 border tile goes in a border cell, depending on which corner / edge it's on
+function level_border_tile(_cx, _cy)
+{
+    var _left   = (_cx == 0);
+    var _right  = (_cx == EDITOR_MAP_COLUMNS - 1);
+    var _top    = (_cy == 0);
+    var _bottom = (_cy == EDITOR_MAP_ROWS - 1);
+
+    var _col;
+    if (_top)         _col = _left ? EDITOR_BORDER_COL_TOP_LEFT    : (_right ? EDITOR_BORDER_COL_TOP_RIGHT    : EDITOR_BORDER_COL_TOP);
+    else if (_bottom) _col = _left ? EDITOR_BORDER_COL_BOTTOM_LEFT : (_right ? EDITOR_BORDER_COL_BOTTOM_RIGHT : EDITOR_BORDER_COL_BOTTOM);
+    else              _col = _left ? EDITOR_BORDER_COL_LEFT : EDITOR_BORDER_COL_RIGHT;
+
+    var _sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
+    return (EDITOR_BORDER_TILE_ROW - 1) * _sheet_columns + (_col - 1);
+}
+
+// a piece's colours are one [outline, base 1, base 2, base 3] palette per beat of the measure:
+// colors[beat][slot], beat 0..BEATS_PER_MEASURE - 1. in the playtest each piece swaps to the
+// current beat's palette as the beat lands, so pieces can pulse through 4 different looks
+
+// a fresh colour set with every beat on EDITOR_DEFAULT_COLORS
+function level_default_colors()
+{
+    var _set = array_create(BEATS_PER_MEASURE);
+    for (var _beat = 0; _beat < BEATS_PER_MEASURE; _beat++) _set[_beat] = EDITOR_DEFAULT_COLORS;
+    return _set;
+}
+
+// deep copy of a colour set, so editing the copy leaves the original alone
+function level_copy_colors(_set)
+{
+    var _copy = array_create(BEATS_PER_MEASURE);
+    for (var _beat = 0; _beat < BEATS_PER_MEASURE; _beat++)
+    {
+        var _p = _set[_beat];
+        _copy[_beat] = [_p[0], _p[1], _p[2], _p[3]];
+    }
+    return _copy;
+}
+
+// the colour set a piece is drawn with: its group's if it has one, otherwise its own.
+// don't edit the default set this can return for a cell with no colours
+function level_cell_colors(_cx, _cy)
+{
+    static _default = level_default_colors();
+    var _group = global.editor_cell_group[_cx][_cy];
+    if (_group >= 0) return global.editor_groups[_group].colors;
+    var _own = global.editor_cell_colors[_cx][_cy];
+    return is_array(_own) ? _own : _default;
+}
+
+// one beat's palette of the piece in the cell (_beat is 0-based)
+function level_cell_set_beat(_cx, _cy, _beat)
+{
+    var _set = level_cell_colors(_cx, _cy);
+    return _set[_beat];
+}
+
+// sh_tile_recolor must already be set (shader_set). sets which colours the next tiles drawn get.
+// _colors is one beat's palette ([outline, base 1, base 2, base 3]), not a whole colour set.
+// only draw sprites while the shader is set: plain shapes and text would get recoloured too
+// (they sample a white texture, which counts as the outline colour)
+function level_recolor_apply(_colors)
+{
+    static _uniforms = [
+        shader_get_uniform(sh_tile_recolor, "u_outline"),
+        shader_get_uniform(sh_tile_recolor, "u_base1"),
+        shader_get_uniform(sh_tile_recolor, "u_base2"),
+        shader_get_uniform(sh_tile_recolor, "u_base3"),
+    ];
+    for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
+    {
+        var _c = _colors[i];
+        shader_set_uniform_f(_uniforms[i], colour_get_red(_c) / 255, colour_get_green(_c) / 255, colour_get_blue(_c) / 255);
+    }
+}
+
+// _tile is an index into EDITOR_TILESET: (row - 1) * columns + (column - 1)
+function level_draw_wall(_tile, _x, _y)
+{
+    var _sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
+    var _left = (_tile mod _sheet_columns) * EDITOR_TILE_SIZE;
+    var _top  = (_tile div _sheet_columns) * EDITOR_TILE_SIZE;
+    draw_sprite_part(EDITOR_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y);
+}
+
+// _deco is an index into EDITOR_DECO_TILES
+function level_draw_deco(_deco, _x, _y, _alpha = 1)
+{
+    static _list = EDITOR_DECO_TILES;
+    var _rc = _list[_deco];
+    draw_sprite_part_ext(EDITOR_DECO_TILESET, 0, (_rc[1] - 1) * EDITOR_TILE_SIZE, (_rc[0] - 1) * EDITOR_TILE_SIZE,
+        EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
+}
+
+// _dir is 0 right, 1 up, 2 left, 3 down
+function level_draw_conveyor(_dir, _x, _y, _alpha = 1)
+{
+    static _cols = EDITOR_CONVEYOR_COLS;
+    var _left = (_cols[_dir] - 1) * EDITOR_TILE_SIZE;
+    var _top  = (EDITOR_CONVEYOR_TILE_ROW - 1) * EDITOR_TILE_SIZE;
+    draw_sprite_part_ext(EDITOR_INTERACT_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
+}
+
+// the START tile marker. not recoloured - draw it with the shader off
+function level_draw_start(_x, _y, _alpha = 1)
+{
+    draw_sprite_part_ext(EDITOR_START_TILESET, 0, (EDITOR_START_TILE_COL - 1) * EDITOR_TILE_SIZE, (EDITOR_START_TILE_ROW - 1) * EDITOR_TILE_SIZE,
+        EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
+}
+
+// draws map rows _first_row.._last_row (border, walls, conveyors, decorations), each recoloured
+// with its own colours for beat _beat (0-based; the border always uses the defaults). cell
+// (cx, cy) lands at (cx * size, cy * size + _y_offset). sets and resets sh_tile_recolor itself
+function level_draw_cells(_first_row, _last_row, _y_offset, _beat)
+{
+    var _size     = EDITOR_TILE_SIZE;
+    var _defaults = EDITOR_DEFAULT_COLORS;
+
+    shader_set(sh_tile_recolor);
+    for (var _cy = _first_row; _cy <= _last_row; _cy++)
+    {
+        for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+        {
+            var _x = _cx * _size;
+            var _y = _cy * _size + _y_offset;
+
+            if (level_is_border(_cx, _cy))
+            {
+                level_recolor_apply(_defaults);
+                level_draw_wall(level_border_tile(_cx, _cy), _x, _y);
+            }
+            else if (global.editor_deco[_cx][_cy] >= 0)
+            {
+                level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
+                level_draw_deco(global.editor_deco[_cx][_cy], _x, _y);
+            }
+            else if (global.editor_interact[_cx][_cy] >= 0)
+            {
+                level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
+                level_draw_conveyor(global.editor_interact[_cx][_cy], _x, _y);
+            }
+            else if (global.editor_map[_cx][_cy] >= 0)
+            {
+                level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
+                level_draw_wall(global.editor_map[_cx][_cy], _x, _y);
+            }
+        }
+    }
+    shader_reset();
+}

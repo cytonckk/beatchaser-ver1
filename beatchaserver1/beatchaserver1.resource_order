@@ -1,9 +1,9 @@
 {
   "FolderOrderSettings":[
-    {"name":"Objects","order":3,"path":"folders/Objects.yy",},
-    {"name":"Rooms","order":5,"path":"folders/Rooms.yy",},
-    {"name":"Sound","order":7,"path":"folders/Sound.yy",},
-    {"name":"Sprites","order":4,"path":"folders/Sprites.yy",},
+    {"name":"Objects","order":1,"path":"folders/Objects.yy",},
+    {"name":"Rooms","order":3,"path":"folders/Rooms.yy",},
+    {"name":"Sound","order":5,"path":"folders/Sound.yy",},
+    {"name":"Sprites","order":2,"path":"folders/Sprites.yy",},
   ],
   "ResourceOrderSettings":[
     {"name":"o_hitbox","order":1,"path":"objects/o_hitbox/o_hitbox.yy",},
@@ -11,6 +11,10 @@
     {"name":"o_playercam","order":4,"path":"objects/o_playercam/o_playercam.yy",},
     {"name":"o_spike","order":3,"path":"objects/o_spike/o_spike.yy",},
     {"name":"snd_music","order":1,"path":"sounds/snd_music/snd_music.yy",},
+    {"name":"character_sprites","order":8,"path":"sprites/character_sprites/character_sprites.yy",},
+    {"name":"deco_tiles","order":11,"path":"sprites/deco_tiles/deco_tiles.yy",},
+    {"name":"default_tiles","order":9,"path":"sprites/default_tiles/default_tiles.yy",},
+    {"name":"interact_tiles","order":10,"path":"sprites/interact_tiles/interact_tiles.yy",},
     {"name":"spr_arrow","order":11,"path":"sprites/spr_arrow/spr_arrow.yy",},
     {"name":"spr_boom","order":12,"path":"sprites/spr_boom/spr_boom.yy",},
     {"name":"spr_box","order":15,"path":"sprites/spr_box/spr_box.yy",},
@@ -25,7 +29,7 @@
     {"name":"spr_spike_down","order":4,"path":"sprites/spr_spike_down/spr_spike_down.yy",},
     {"name":"spr_spike_up","order":2,"path":"sprites/spr_spike_up/spr_spike_up.yy",},
     {"name":"spr_transition","order":14,"path":"sprites/spr_transition/spr_transition.yy",},
-    {"name":"YAY","order":8,"path":"sprites/YAY/YAY.yy",},
-    {"name":"TileSet1","order":6,"path":"tilesets/TileSet1/TileSet1.yy",},
+    {"name":"YAY","order":6,"path":"sprites/YAY/YAY.yy",},
+    {"name":"TileSet1","order":4,"path":"tilesets/TileSet1/TileSet1.yy",},
   ],
 }

@@ -217,3 +217,81 @@ function ease_out_elastic(t)
 //     var raw_end = 1 - (1 + k) * exp(-k);
 //     return raw / raw_end;
 // }
+
+// --- level editor (see o_editor, rm_editor) ---
+// paints a level out of 16x16 tiles from EDITOR_TILESET. the outermost ring of cells is the map
+// border: it's always filled from row EDITOR_BORDER_TILE_ROW (corners, edges and sides each get their
+// own tile, picked by the EDITOR_BORDER_COL_* columns below) and can't be painted over.
+// each row in EDITOR_WALL_TILE_ROWS is one wall style the player can paint with (picked from the
+// palette on the right). walls auto-tile: which of the row's 16 columns a wall cell uses depends on
+// which of its 4 neighbours are also walls. each neighbour adds a bit - right 1, up 2, left 4,
+// down 8 - and the column is that sum + 1, so:
+//   1 none          5 L            9 D            13 L+D
+//   2 R             6 L+R         10 D+R          14 L+R+D
+//   3 U             7 U+L         11 U+D          15 U+L+D
+//   4 U+R           8 U+L+R       12 U+R+D        16 all four
+// walls of either style connect to each other; the border doesn't count as a neighbour.
+// all rows/columns are 1-based.
+#macro EDITOR_TILESET default_tiles
+#macro EDITOR_TILE_SIZE 16
+#macro EDITOR_MAP_COLUMNS 16          // map width in cells, border included (same as rm_game)
+#macro EDITOR_MAP_ROWS 30             // map height in cells, border included (same as rm_game)
+#macro EDITOR_BORDER_TILE_ROW 3
+#macro EDITOR_BORDER_COL_TOP_LEFT     1
+#macro EDITOR_BORDER_COL_TOP          2 // repeated between the top corners
+#macro EDITOR_BORDER_COL_TOP_RIGHT    3
+#macro EDITOR_BORDER_COL_BOTTOM_LEFT  4
+#macro EDITOR_BORDER_COL_BOTTOM       5 // repeated between the bottom corners
+#macro EDITOR_BORDER_COL_BOTTOM_RIGHT 6
+#macro EDITOR_BORDER_COL_RIGHT        7 // repeated down the right side
+#macro EDITOR_BORDER_COL_LEFT         8 // repeated down the left side
+#macro EDITOR_WALL_TILE_ROWS [4, 5]
+#macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
+#macro EDITOR_MODE_PLACE  0           // editor modes (see o_editor), Z switches between them
+#macro EDITOR_MODE_SELECT 1
+#macro EDITOR_DOUBLE_CLICK_MS 400     // max ms between clicks on a group name to start renaming it
+#macro EDITOR_GROUP_NAME_MAX  16      // max characters in a group name
+#macro EDITOR_UI_TEXT_SCALE  0.5     // size of the editor panel's text (1 = the default font's size)
+#macro EDITOR_TAB_WALLS    0          // palette tabs (see o_editor), Q / E cycle through them
+#macro EDITOR_TAB_INTERACT 1
+#macro EDITOR_TAB_DECO     2
+#macro EDITOR_TAB_COUNT    3
+#macro EDITOR_TAB_NAMES    ["WALLS", "INTERACT", "DECO"]
+#macro EDITOR_PALETTE_ROWS 3          // palette area height in tiles - the tallest tab (DECO) needs 3
+
+// --- level editor interactables (INTERACT tab, see o_editor) ---
+// conveyor belts come from row EDITOR_CONVEYOR_TILE_ROW of EDITOR_INTERACT_TILESET, one column per
+// direction. directions are stored as 0 right, 1 up, 2 left, 3 down; R rotates clockwise
+// (right -> down -> left -> up). like walls they use the 4 editor colours, so they can be
+// recoloured, selected, grouped and moved the same way. 1-based rows/columns.
+#macro EDITOR_INTERACT_TILESET interact_tiles
+#macro EDITOR_CONVEYOR_TILE_ROW 5
+#macro EDITOR_CONVEYOR_COLS [1, 2, 3, 4] // columns for right, up, left, down
+
+// --- level editor decorations (DECO tab, see o_editor) ---
+// each [row, column] pair is one decoration tile from EDITOR_DECO_TILESET, in palette order. the
+// palette wraps every EDITOR_DECO_PALETTE_COLUMNS. they're recoloured like walls, but only the
+// 4 editor colours change - their other colours (the plant's green etc.) stay as drawn. rows 8-11 of
+// the sheet (the shrinking shapes) aren't listed - add them here if they're meant to be placeable.
+// 1-based rows/columns.
+#macro EDITOR_DECO_TILESET deco_tiles
+#macro EDITOR_DECO_PALETTE_COLUMNS 8
+#macro EDITOR_DECO_TILES [[2, 1], [2, 2], [2, 3], [2, 4], [3, 1], [3, 2], [3, 3], [3, 4], [4, 1], [4, 2], [4, 3], [4, 4], [5, 1], [5, 2], [5, 3], [5, 4], [6, 1]]
+
+// --- level editor colours (see o_editor, sh_tile_recolor) ---
+// default_tiles is drawn in exactly these 4 colours. the editor swaps each one for a colour the
+// player picks. the 4 source colours are the SRC_* constants in sh_tile_recolor.fsh, and
+// EDITOR_DEFAULT_COLORS should list the same ones (in the same order) so the tiles start out unchanged.
+// RESET in the editor goes back to EDITOR_DEFAULT_COLORS.
+#macro EDITOR_COLOR_COUNT 4
+#macro EDITOR_COLOR_NAMES ["OL", "B1", "B2", "B3"] // outline, base 1, base 2, base 3
+#macro EDITOR_DEFAULT_COLORS [make_color_rgb(255, 255, 255), make_color_rgb(155, 173, 183), make_color_rgb(34, 32, 52), make_color_rgb(0, 0, 0)]
+
+// --- level editor START tile and playtest (INTERACT tab / PLAY button, see o_editor, o_playtest) ---
+// the START tile marks where the player spawns when the level is played from the editor. there's
+// only ever one: placing it somewhere else moves it. it's drawn with the player's facing-down
+// frame from the game tileset (not recoloured). PLAY (or P) needs one placed. 1-based rows/columns.
+#macro EDITOR_START_TILESET  TILESET_SPRITE
+#macro EDITOR_START_TILE_ROW PLAYER_TILE_ROW
+#macro EDITOR_START_TILE_COL PLAYER_COL_DOWN
+#macro EDITOR_MESSAGE_MS     2000     // how long a panel message (like "place a START tile") stays up
