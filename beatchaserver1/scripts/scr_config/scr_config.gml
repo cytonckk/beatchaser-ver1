@@ -217,3 +217,19 @@ function ease_out_elastic(t)
 //     var raw_end = 1 - (1 + k) * exp(-k);
 //     return raw / raw_end;
 // }
+
+// --- level editor (see o_editor, rm_editor) ---
+// paints a level out of 16x16 tiles from EDITOR_TILESET. the outermost ring of cells is the map
+// border: it's always filled with the row EDITOR_BORDER_TILE_ROW tile and can't be painted over.
+// every tile in rows EDITOR_WALL_TILE_ROWS (columns 1..EDITOR_WALL_TILE_COL_COUNT) shows up in the
+// palette on the right for the player to paint with. all rows/columns are 1-based.
+#macro EDITOR_TILESET default_tiles
+#macro EDITOR_TILE_SIZE 16
+#macro EDITOR_MAP_COLUMNS 16          // map width in cells, border included (same as rm_game)
+#macro EDITOR_MAP_ROWS 30             // map height in cells, border included (same as rm_game)
+#macro EDITOR_BORDER_TILE_ROW 3
+#macro EDITOR_BORDER_TILE_COL 1       // which row-3 tile the border uses
+#macro EDITOR_WALL_TILE_ROWS [4, 5]
+#macro EDITOR_WALL_TILE_COL_COUNT 16  // columns of art in the wall rows
+#macro EDITOR_PALETTE_COLUMNS 8       // palette wraps after this many tiles
+#macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
