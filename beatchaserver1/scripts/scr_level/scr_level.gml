@@ -121,8 +121,8 @@ function level_draw_start(_x, _y, _alpha = 1)
 
 // draws map rows _first_row.._last_row (border, walls, conveyors, decorations), each recoloured
 // with its own colours for beat _beat (0-based; the border always uses the defaults). cell
-// (cx, cy) lands at (cx * size, cy * size + _y_offset). sets and resets sh_tile_recolor itself
-function level_draw_cells(_first_row, _last_row, _y_offset, _beat)
+// (cx, cy) lands at (cx * size + _x_offset, cy * size + _y_offset). sets and resets sh_tile_recolor itself
+function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0)
 {
     var _size     = EDITOR_TILE_SIZE;
     var _defaults = EDITOR_DEFAULT_COLORS;
@@ -132,7 +132,7 @@ function level_draw_cells(_first_row, _last_row, _y_offset, _beat)
     {
         for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
         {
-            var _x = _cx * _size;
+            var _x = _cx * _size + _x_offset;
             var _y = _cy * _size + _y_offset;
 
             if (level_is_border(_cx, _cy))

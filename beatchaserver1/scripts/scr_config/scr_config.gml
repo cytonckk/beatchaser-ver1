@@ -249,6 +249,9 @@ function ease_out_elastic(t)
 #macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
 #macro EDITOR_MODE_PLACE  0           // editor modes (see o_editor), Z switches between them
 #macro EDITOR_MODE_SELECT 1
+#macro EDITOR_MODE_DELETE 2
+#macro EDITOR_MODE_COUNT  3
+#macro EDITOR_MODE_NAMES  ["BUILD", "EDIT", "DELETE"] // by mode, as the bottom-left buttons show them
 #macro EDITOR_DOUBLE_CLICK_MS 400     // max ms between clicks on a group name to start renaming it
 #macro EDITOR_GROUP_NAME_MAX  16      // max characters in a group name
 #macro EDITOR_UI_TEXT_SCALE  0.5     // size of the editor panel's text (1 = the default font's size)
@@ -257,7 +260,7 @@ function ease_out_elastic(t)
 #macro EDITOR_TAB_DECO     2
 #macro EDITOR_TAB_COUNT    3
 #macro EDITOR_TAB_NAMES    ["WALLS", "INTERACT", "DECO"]
-#macro EDITOR_PALETTE_ROWS 3          // palette area height in tiles - the tallest tab (DECO) needs 3
+#macro EDITOR_PALETTE_ROWS 3          // rows of palette slots in the bottom bar (more items go on extra pages)
 
 // --- level editor interactables (INTERACT tab, see o_editor) ---
 // conveyor belts come from row EDITOR_CONVEYOR_TILE_ROW of EDITOR_INTERACT_TILESET, one column per
@@ -269,13 +272,11 @@ function ease_out_elastic(t)
 #macro EDITOR_CONVEYOR_COLS [1, 2, 3, 4] // columns for right, up, left, down
 
 // --- level editor decorations (DECO tab, see o_editor) ---
-// each [row, column] pair is one decoration tile from EDITOR_DECO_TILESET, in palette order. the
-// palette wraps every EDITOR_DECO_PALETTE_COLUMNS. they're recoloured like walls, but only the
+// each [row, column] pair is one decoration tile from EDITOR_DECO_TILESET, in palette order. they're recoloured like walls, but only the
 // 4 editor colours change - their other colours (the plant's green etc.) stay as drawn. rows 8-11 of
 // the sheet (the shrinking shapes) aren't listed - add them here if they're meant to be placeable.
 // 1-based rows/columns.
 #macro EDITOR_DECO_TILESET deco_tiles
-#macro EDITOR_DECO_PALETTE_COLUMNS 8
 #macro EDITOR_DECO_TILES [[2, 1], [2, 2], [2, 3], [2, 4], [3, 1], [3, 2], [3, 3], [3, 4], [4, 1], [4, 2], [4, 3], [4, 4], [5, 1], [5, 2], [5, 3], [5, 4], [6, 1]]
 
 // --- level editor colours (see o_editor, sh_tile_recolor) ---

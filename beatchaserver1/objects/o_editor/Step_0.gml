@@ -13,19 +13,22 @@ if (rename_group >= 0)
     exit;
 }
 
-if (keyboard_check_pressed(vk_escape)) { room_goto(rm_menu); exit; }
+// --- BACK (button or ESC): to the menu ---
+if (keyboard_check_pressed(vk_escape) || (_pressed && circle_hit(_mx, _my, btn_back))) { room_goto(rm_menu); exit; }
 
 // --- PLAY (button or P): playtest from the START tile ---
-if (keyboard_check_pressed(ord("P")) || (_pressed && button_hit(_mx, _my, play_x, mode_y, "PLAY")))
+if (keyboard_check_pressed(ord("P")) || (_pressed && circle_hit(_mx, _my, btn_play)))
 {
     if (start_playtest()) exit;
 }
 
-// --- switch mode (Z or the PLACE / SELECT buttons) ---
+// --- switch mode (Z cycles, or the BUILD / EDIT / DELETE buttons) ---
 var _new_mode = mode;
-if (keyboard_check_pressed(ord("Z"))) _new_mode = (mode == EDITOR_MODE_PLACE) ? EDITOR_MODE_SELECT : EDITOR_MODE_PLACE;
-if (_pressed && button_hit(_mx, _my, palette_x, mode_y, "PLACE"))                   _new_mode = EDITOR_MODE_PLACE;
-if (_pressed && button_hit(_mx, _my, palette_x + button_spacing, mode_y, "SELECT")) _new_mode = EDITOR_MODE_SELECT;
+if (keyboard_check_pressed(ord("Z"))) _new_mode = (mode + 1) mod EDITOR_MODE_COUNT;
+for (var i = 0; i < array_length(mode_buttons); i++)
+{
+    if (_pressed && rect_hit(_mx, _my, mode_buttons[i])) _new_mode = mode_buttons[i].mode;
+}
 
 if (_new_mode != mode)
 {
@@ -33,30 +36,45 @@ if (_new_mode != mode)
     box_dragging = false;
 }
 
-// --- palette tabs (click one, or Q / E for the previous / next) ---
-var _tab_names = EDITOR_TAB_NAMES;
-for (var i = 0; i < EDITOR_TAB_COUNT; i++)
+// --- palette tabs (click one, or Q / E for the previous / next), BUILD mode only ---
+var _old_tab = tab;
+if (mode == EDITOR_MODE_PLACE)
 {
-    if (_pressed && button_hit(_mx, _my, palette_x + i * tab_spacing, 3, _tab_names[i])) tab = i;
+    for (var i = 0; i < EDITOR_TAB_COUNT; i++)
+    {
+        if (_pressed && point_in_rectangle(_mx, _my, slots_x + i * tab_w, tab_y, slots_x + (i + 1) * tab_w - 3, bar_top - 1)) tab = i;
+    }
 }
 if (keyboard_check_pressed(ord("Q"))) tab = (tab + EDITOR_TAB_COUNT - 1) mod EDITOR_TAB_COUNT;
 if (keyboard_check_pressed(ord("E"))) tab = (tab + 1) mod EDITOR_TAB_COUNT;
+if (tab != _old_tab) palette_page = 0;
 
-// --- R rotates: the conveyor brush in PLACE mode (switching back to conveyors if START was
-// picked), the selected conveyors in SELECT mode ---
-if (keyboard_check_pressed(ord("R")))
+// --- R or ROTATE: the conveyor brush in BUILD mode (switching back to conveyors if START was
+// picked), the selected conveyors in EDIT mode ---
+if (keyboard_check_pressed(ord("R")) || (_pressed && rect_hit(_mx, _my, btn_rotate)))
 {
     if (mode == EDITOR_MODE_PLACE)
     {
         if (placing_start) placing_start = false;
         else               conveyor_dir  = rotate_dir(conveyor_dir);
     }
-    else                           rotate_selection();
+    else if (mode == EDITOR_MODE_SELECT) rotate_selection();
+}
+
+// --- COLOR (BUILD mode): swap the palette for the colour picker (EDIT mode always shows the picker) ---
+if (_pressed && mode == EDITOR_MODE_PLACE && rect_hit(_mx, _my, btn_color)) show_colors = !show_colors;
+
+// --- BEAT picker: ALL, or step through beats 1..4 with the arrows ---
+if (_pressed)
+{
+    if (rect_hit(_mx, _my, btn_beat_all))  edit_beat = -1;
+    if (rect_hit(_mx, _my, btn_beat_prev)) edit_beat = (edit_beat <= 0) ? BEATS_PER_MEASURE - 1 : edit_beat - 1;
+    if (rect_hit(_mx, _my, btn_beat_next)) edit_beat = (edit_beat + 1) mod BEATS_PER_MEASURE;
 }
 
 // --- scroll the map (or the group list, if the mouse is over it) ---
 var _wheel = mouse_wheel_down() - mouse_wheel_up();
-var _over_list = (mode == EDITOR_MODE_SELECT && _mx >= map_width && _my >= list_y);
+var _over_list = (mode == EDITOR_MODE_SELECT && _mx >= panel_x && _my >= list_y && _my < list_y + list_rows * list_row_h);
 var _group_count = array_length(global.editor_groups);
 
 if (_over_list)
@@ -66,7 +84,7 @@ if (_over_list)
 }
 
 var _scroll = _wheel * EDITOR_SCROLL_SPEED;
-// W/S scroll too, except in SELECT mode with something selected - there WASD moves the selection
+// W/S scroll too, except in EDIT mode with something selected - there WASD moves the selection
 var _wasd_moves = (mode == EDITOR_MODE_SELECT && sel_count > 0);
 if (keyboard_check(vk_down) || (!_wasd_moves && keyboard_check(ord("S")))) _scroll += EDITOR_SCROLL_SPEED / 4;
 if (keyboard_check(vk_up)   || (!_wasd_moves && keyboard_check(ord("W")))) _scroll -= EDITOR_SCROLL_SPEED / 4;
@@ -78,15 +96,15 @@ if (_wasd_moves)
     if (_dx != 0) move_selection(_dx, 0);
     if (_dy != 0) move_selection(0, _dy);
 }
-scroll_y = clamp(scroll_y + _scroll, 0, max(0, map_height - display_get_gui_height()));
+scroll_y = clamp(scroll_y + _scroll, 0, max(0, map_height - map_view_h));
 
 // --- map ---
 hover_cx = -1;
 hover_cy = -1;
 
-var _cx = clamp(floor(_mx / EDITOR_TILE_SIZE), 0, EDITOR_MAP_COLUMNS - 1);
+var _cx = clamp(floor((_mx - map_x) / EDITOR_TILE_SIZE), 0, EDITOR_MAP_COLUMNS - 1);
 var _cy = clamp(floor((_my + round(scroll_y)) / EDITOR_TILE_SIZE), 0, EDITOR_MAP_ROWS - 1);
-var _over_map = (_mx >= 0 && _mx < map_width && dragging_slider < 0);
+var _over_map = (_mx >= map_x && _mx < map_x + map_width && _my >= 0 && _my < map_view_h && dragging_slider < 0);
 
 if (_over_map && !is_border_cell(_cx, _cy))
 {
@@ -113,6 +131,10 @@ if (mode == EDITOR_MODE_PLACE)
         }
         if (mouse_check_button(mb_right)) erase_cell(_cx, _cy);
     }
+}
+else if (mode == EDITOR_MODE_DELETE)
+{
+    if (hover_cx >= 0 && (mouse_check_button(mb_left) || mouse_check_button(mb_right))) erase_cell(_cx, _cy);
 }
 else
 {
@@ -154,7 +176,14 @@ else
 
     if (_over_map && mouse_check_button_pressed(mb_right)) select_clear();
 
-    if (_pressed && button_hit(_mx, _my, panel_right - string_width("UNGROUP") * EDITOR_UI_TEXT_SCALE, groups_y, "UNGROUP")) ungroup_selection();
+    // edit panel buttons
+    if (_pressed && rect_hit(_mx, _my, btn_deselect)) select_clear();
+    if (_pressed && rect_hit(_mx, _my, btn_ungroup))  ungroup_selection();
+    if (_pressed && rect_hit(_mx, _my, btn_new_group))
+    {
+        new_group_from_selection();
+        list_scroll = max(0, array_length(global.editor_groups) - list_rows); // show the new one
+    }
 
     // group list (like "save to playlist")
     if (_pressed && _over_list)
@@ -166,7 +195,7 @@ else
         {
             var _group = list_scroll + _row;
 
-            if (_mx < palette_x + 10)
+            if (_mx < panel_x + 8)
             {
                 // checkbox: tick moves the whole selection in, untick takes it out
                 if (sel_count > 0)
@@ -188,66 +217,39 @@ else
                 last_click_time  = current_time;
             }
         }
-        else if (_row == _shown)
+    }
+}
+
+// --- palette (BUILD mode, unless COLOR has the picker open): page arrows, then pick a slot ---
+if (mode == EDITOR_MODE_PLACE && !colors_open())
+{
+    var _pages = palette_pages();
+    if (_pressed && rect_hit(_mx, _my, page_prev)) palette_page = (palette_page + _pages - 1) mod _pages;
+    if (_pressed && rect_hit(_mx, _my, page_next)) palette_page = (palette_page + 1) mod _pages;
+
+    if (_pressed)
+    {
+        var _items = palette_items();
+        for (var _slot = 0; _slot < slots_per_page; _slot++)
         {
-            new_group_from_selection();
-            list_scroll = max(0, array_length(global.editor_groups) - list_rows); // show the new one
+            var _i = palette_page * slots_per_page + _slot;
+            if (_i >= array_length(_items)) break;
+            var _sx = slot_x(_slot);
+            var _sy = slot_y(_slot);
+            if (point_in_rectangle(_mx, _my, _sx, _sy, _sx + slot_size - 1, _sy + slot_size - 1)) { palette_pick(_i); break; }
         }
     }
 }
 
-// --- pick from the open tab's palette (a wall style, a conveyor direction / START or a decoration) ---
-// picking something always drops back into PLACE mode, ready to paint it
-if (_pressed && _my >= palette_y)
+// --- colour picker (in the palette's place) ---
+var _colors = picker_colors(); // undefined in EDIT mode with nothing selected
+
+if (_pressed && colors_open())
 {
-    var _px = floor((_mx - palette_x) / EDITOR_TILE_SIZE);
-    var _py = floor((_my - palette_y) / EDITOR_TILE_SIZE);
-
-    if (tab == EDITOR_TAB_WALLS)
-    {
-        for (var i = 0; i < array_length(palette); i++)
-        {
-            if (palette[i].px == _px && palette[i].py == _py) { selected = palette[i].tile; mode = EDITOR_MODE_PLACE; break; }
-        }
-    }
-    else if (tab == EDITOR_TAB_INTERACT)
-    {
-        for (var i = 0; i < array_length(interact_palette); i++)
-        {
-            if (interact_palette[i].px == _px && interact_palette[i].py == _py)
-            {
-                var _dir = interact_palette[i].dir;
-                placing_start = (_dir < 0);
-                if (!placing_start) conveyor_dir = _dir;
-                mode = EDITOR_MODE_PLACE;
-                break;
-            }
-        }
-    }
-    else
-    {
-        for (var i = 0; i < array_length(deco_palette); i++)
-        {
-            if (deco_palette[i].px == _px && deco_palette[i].py == _py) { deco_pick = deco_palette[i].deco; mode = EDITOR_MODE_PLACE; break; }
-        }
-    }
-}
-
-// --- colour picker ---
-var _colors = picker_colors(); // undefined in SELECT mode with nothing selected
-
-if (_pressed)
-{
-    // pick which beat's colours to edit (ALL, 1, 2, 3, 4)
-    for (var i = 0; i <= BEATS_PER_MEASURE; i++)
-    {
-        if (button_hit(_mx, _my, beat_button_x(i), swatch_y, (i == 0) ? "ALL" : string(i))) edit_beat = i - 1;
-    }
-
     // pick which colour slot to edit
     for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
     {
-        var _sx = palette_x + i * swatch_spacing;
+        var _sx = swatch_x + i * swatch_spacing;
         if (point_in_rectangle(_mx, _my, _sx, swatch_y, _sx + swatch_size - 1, swatch_y + swatch_size - 1))
         {
             selected_color = i;
@@ -260,13 +262,13 @@ if (_pressed)
         for (var i = 0; i < 3; i++)
         {
             var _by = slider_y + i * slider_spacing;
-            if (point_in_rectangle(_mx, _my, slider_x - 2, _by - 2, slider_x + slider_width + 2, _by + slider_height + 1))
+            if (point_in_rectangle(_mx, _my, slider_x - 2, _by - 3, slider_x + slider_width + 2, _by + slider_height + 2))
             {
                 dragging_slider = i;
             }
         }
 
-        if (button_hit(_mx, _my, palette_x, reset_y, "RESET"))
+        if (rect_hit(_mx, _my, btn_reset))
         {
             var _defaults = EDITOR_DEFAULT_COLORS;
             for (var i = 0; i < EDITOR_COLOR_COUNT; i++) picker_set(i, _defaults[i]);
@@ -274,7 +276,7 @@ if (_pressed)
     }
 }
 
-if (!mouse_check_button(mb_left) || is_undefined(_colors)) dragging_slider = -1;
+if (!mouse_check_button(mb_left) || is_undefined(_colors) || !colors_open()) dragging_slider = -1;
 
 if (dragging_slider >= 0)
 {

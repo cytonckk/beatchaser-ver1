@@ -1,24 +1,29 @@
 // --- level editor ---
-// left side: the map, scrolls vertically. right side: the palette (WALLS / INTERACT / DECO tabs, Q / E
-// to cycle), the mode buttons,
-// then the colour picker (click a swatch, drag its R/G/B sliders - the tiles are recoloured by
-// sh_tile_recolor). mouse wheel / W S (or the arrow keys) scrolls, Z switches mode, ESC goes back to the menu.
-// PLAY (or P) plays the level in rm_playtest from the START tile (INTERACT tab), ESC there comes back.
+// laid out like Geometry Dash's editor: the map sits in the middle and scrolls vertically (mouse
+// wheel / W S / the arrow keys). round BACK and PLAY buttons on its left, the edit panel (SELECT
+// mode) on its right with the BEAT picker (ALL, then < 1..4 >) under it. along the bottom: the
+// BUILD / EDIT / DELETE mode buttons (Z cycles), the palette in the middle with its WALLS /
+// INTERACT / DECO tabs on top (Q / E cycle, arrows page through it), and ROTATE / COLOR on the
+// right. COLOR swaps the palette for the colour picker (click a swatch, drag its R/G/B sliders -
+// the tiles are recoloured by sh_tile_recolor); EDIT mode always shows the picker there.
+// ESC (or BACK) goes back to the menu. PLAY (or P) plays the level in rm_playtest from the START
+// tile (INTERACT tab), ESC there comes back.
 //
 // a cell holds one piece - a wall, an interactable (conveyor belt or the START tile) or a decoration - or nothing.
 // placing a piece replaces whatever was there.
 // every piece has its own outline/base 1/base 2/base 3 colours - one set for each of the 4 beats
 // of the measure, which the playtest swaps between on the beat. the BEAT buttons next to the
 // colour swatches pick which beat's colours the picker edits (and the map shows); ALL edits every
-// beat at once. two modes:
-//   PLACE  - left mouse paints whatever the open palette tab has picked, right mouse erases.
-//            new pieces get the picker's colours. R rotates the conveyor brush
-//   SELECT - (as below, for walls and conveyors alike). R rotates the selected conveyors
+// beat at once. three modes:
+//   PLACE  (BUILD)  - left mouse paints whatever the open palette tab has picked, right mouse erases.
+//            new pieces get the picker's colours. R (or ROTATE) rotates the conveyor brush
+//   DELETE - left mouse erases.
+//   SELECT (EDIT) - (as below, for walls and conveyors alike). R rotates the selected conveyors
 //            left click / drag a box to select walls (shift adds to the selection), right click
 //            clears it. WASD moves the selected walls one cell (only if every one of them lands on
-//            an empty cell or a cell another selected wall is leaving). the picker then edits the selected walls' colours. the group list at the
-//            bottom of the panel works like "save to playlist": tick a group to move the selection
-//            into it, untick to take it back out, "+ New group" makes one. double-click a group's
+//            an empty cell or a cell another selected wall is leaving). the picker then edits the selected walls' colours. the group list in
+//            the edit panel works like "save to playlist": tick a group to move the selection
+//            into it, untick to take it back out, NEW GROUP makes one. double-click a group's
 //            name to rename it. grouped walls share one set of colours (clicking any member selects
 //            the whole group). UNGROUP turns the selection back into individuals.
 // see the EDITOR_* macros in scr_config.gml.
@@ -27,7 +32,7 @@
 gpu_set_texfilter(false);
 
 // same as o_music: GUI layer matches the game view so it scales to the window the same way.
-// rm_editor's view is 400x225 so there's room for the palette next to the 256px wide map
+// rm_editor's view is 400x225 so there's room for the panels around the 256px wide map
 display_set_gui_size(camera_get_view_width(view_camera[0]), camera_get_view_height(view_camera[0]));
 
 // tiles are stored as an index into the sheet: (row - 1) * sheet_columns + (column - 1), or -1 for empty.
@@ -75,25 +80,26 @@ interact_columns = sprite_get_width(EDITOR_INTERACT_TILESET) div EDITOR_TILE_SIZ
 // which palette tab is open - it's also what PLACE mode paints
 tab = EDITOR_TAB_WALLS;
 
-// INTERACT palette: all four conveyor directions side by side, then the START tile (dir -1).
+// each tab's palette is a list of items, laid out in the bottom bar's slots in order (see slot_x)
+
+// INTERACT palette: all four conveyor directions, then the START tile (dir -1).
 // conveyor_dir is the brush direction, placing_start is true when the START tile is picked instead
 conveyor_dir  = 0;
 placing_start = false;
 interact_palette = [];
 for (var _dir = 0; _dir < 4; _dir++)
 {
-    array_push(interact_palette, { dir : _dir, px : _dir, py : 0 });
+    array_push(interact_palette, { dir : _dir });
 }
-array_push(interact_palette, { dir : -1, px : 4, py : 0 });
+array_push(interact_palette, { dir : -1 });
 
-// DECO palette: every tile in EDITOR_DECO_TILES, wrapped every EDITOR_DECO_PALETTE_COLUMNS.
-// deco_pick is the brush (an index into EDITOR_DECO_TILES)
+// DECO palette: every tile in EDITOR_DECO_TILES. deco_pick is the brush (an index into EDITOR_DECO_TILES)
 deco_list    = EDITOR_DECO_TILES;
 deco_pick    = 0;
 deco_palette = [];
 for (var i = 0; i < array_length(deco_list); i++)
 {
-    array_push(deco_palette, { deco : i, px : i mod EDITOR_DECO_PALETTE_COLUMNS, py : i div EDITOR_DECO_PALETTE_COLUMNS });
+    array_push(deco_palette, { deco : i });
 }
 
 // palette: one entry per wall style, shown as its standalone piece (column 1). since walls
@@ -103,12 +109,45 @@ var _wall_rows = EDITOR_WALL_TILE_ROWS;
 
 for (var i = 0; i < array_length(_wall_rows); i++)
 {
-    array_push(palette, {
-        tile : (_wall_rows[i] - 1) * sheet_columns,
-        px   : i,
-        py   : 0,
-    });
+    array_push(palette, { tile : (_wall_rows[i] - 1) * sheet_columns });
 }
+
+// the open tab's item list
+palette_items = function()
+{
+    switch (tab)
+    {
+        case EDITOR_TAB_WALLS:    return palette;
+        case EDITOR_TAB_INTERACT: return interact_palette;
+        default:                  return deco_palette;
+    }
+};
+
+// true if item _i of the open tab is the brush
+palette_is_picked = function(_i)
+{
+    switch (tab)
+    {
+        case EDITOR_TAB_WALLS:    return palette[_i].tile == selected;
+        case EDITOR_TAB_INTERACT: return (interact_palette[_i].dir < 0) ? placing_start : (!placing_start && interact_palette[_i].dir == conveyor_dir);
+        default:                  return deco_palette[_i].deco == deco_pick;
+    }
+};
+
+// makes item _i of the open tab the brush
+palette_pick = function(_i)
+{
+    switch (tab)
+    {
+        case EDITOR_TAB_WALLS: selected = palette[_i].tile; break;
+        case EDITOR_TAB_INTERACT:
+            var _dir = interact_palette[_i].dir;
+            placing_start = (_dir < 0);
+            if (!placing_start) conveyor_dir = _dir;
+            break;
+        default: deco_pick = deco_palette[_i].deco; break;
+    }
+};
 
 // colours are colour sets: one [outline, base 1, base 2, base 3] per beat (see scr_level.gml).
 // all of this is kept for the session like the map:
@@ -133,7 +172,7 @@ if (!variable_global_exists("editor_cell_colors"))
     global.editor_groups = [];
 }
 
-// PLACE or SELECT (see the top of this file)
+// PLACE, SELECT or DELETE (see the top of this file)
 mode = EDITOR_MODE_PLACE;
 
 // selection (SELECT mode): sel[cx][cy] is true for selected walls. sel_primary is the wall whose
@@ -153,42 +192,83 @@ scroll_y = variable_global_exists("editor_scroll_y") ? global.editor_scroll_y : 
 message      = "";
 message_time = 0;
 
-// screen layout (GUI px)
+// --- screen layout (GUI px), Geometry Dash style ---
+var _gui_w = display_get_gui_width();
+var _gui_h = display_get_gui_height();
+
+// bottom bar: mode buttons | palette / colour picker | ROTATE + COLOR. the palette tabs sit on top of it
+bar_top       = _gui_h - (EDITOR_PALETTE_ROWS * 20 + 3);
+tab_y         = bar_top - 12;
+tab_w         = 44;
+
+// the map, centred between the left buttons and the edit panel, above the tabs
 map_width     = EDITOR_MAP_COLUMNS * EDITOR_TILE_SIZE;
 map_height    = EDITOR_MAP_ROWS * EDITOR_TILE_SIZE;
-palette_x     = map_width + 8;
-palette_y     = 12;
-panel_right   = display_get_gui_width() - 6; // right edge of the panel's contents
+map_x         = (_gui_w - map_width) div 2;
+map_view_h    = tab_y; // how much of the map shows at once
 
-// tab buttons, above the palette
-tab_spacing     = 40;
+// left of the map: round BACK and PLAY buttons ([centre x, centre y, radius])
+btn_back      = [map_x div 2, 16, 11];
+btn_play      = [map_x div 2, 46, 13];
 
-// mode buttons, under the palette (text buttons, see button_hit)
-mode_y          = palette_y + EDITOR_PALETTE_ROWS * EDITOR_TILE_SIZE + 4;
-button_spacing  = 40;
-play_x          = panel_right - string_width("PLAY") * EDITOR_UI_TEXT_SCALE; // PLAY, right-aligned on the same row
+// bottom-left: BUILD / EDIT / DELETE ({ x, y, w, h })
+mode_buttons  = [];
+var _mode_order = [EDITOR_MODE_PLACE, EDITOR_MODE_SELECT, EDITOR_MODE_DELETE];
+for (var i = 0; i < 3; i++)
+{
+    array_push(mode_buttons, { mode : _mode_order[i], x : 4, y : bar_top + 3 + i * 20, w : map_x - 12, h : 18 });
+}
 
-// colour picker, under those
-swatch_y        = mode_y + 14;
-swatch_size     = 10;
-swatch_spacing  = 16;
+// bottom-centre: the palette, in pages of slot_columns x EDITOR_PALETTE_ROWS slots, with page arrows either side
+area_left     = map_x + 12;           // palette / colour picker area, between the page arrows
+area_right    = map_x + map_width - 12;
+slot_pitch    = 20;
+slot_size     = 18;
+slot_columns  = (area_right - area_left + 2) div slot_pitch;
+slots_x       = area_left + (area_right - area_left - (slot_columns * slot_pitch - 2)) div 2;
+slots_y       = bar_top + 3;
+slots_per_page = slot_columns * EDITOR_PALETTE_ROWS;
+palette_page  = 0;
+page_prev     = { x : map_x,      y : slots_y + 16, w : 10, h : 24 };
+page_next     = { x : area_right + 2, y : slots_y + 16, w : 10, h : 24 };
+
+// bottom-right: ROTATE and COLOR
+panel_x       = map_x + map_width + 8; // right panel / bottom-right column
+panel_w       = _gui_w - 4 - panel_x;
+panel_right   = panel_x + panel_w;
+btn_rotate    = { x : panel_x, y : bar_top + 3,  w : panel_w, h : 28 };
+btn_color     = { x : panel_x, y : bar_top + 33, w : panel_w, h : 28 };
+show_colors   = false; // COLOR (BUILD mode): the picker instead of the palette
+
+// colour picker, in the palette's place
+swatch_x        = area_left + 6;
+swatch_y        = slots_y + 4;
+swatch_size     = 14;
+swatch_spacing  = 22;
 selected_color  = 0;  // which colour slot (outline / base 1-3) the sliders are editing
-edit_beat       = -1; // which beat's colours the picker edits (0-based), or -1 for ALL of them
-beats_x         = palette_x + 70; // BEAT buttons (ALL 1 2 3 4), right of the swatches
-beats_spacing   = 10;
-slider_x        = palette_x + 8;
-slider_y        = swatch_y + 24; // R, then G and B below it
-slider_spacing  = 9;
+btn_reset       = { x : swatch_x, y : swatch_y + 34, w : 40, h : 14 };
+slider_x        = area_right - 104;
+slider_y        = swatch_y + 4; // R, then G and B below it
+slider_spacing  = 14;
 slider_width    = 100;
-slider_height   = 5;
+slider_height   = 6;
 dragging_slider = -1;  // 0/1/2 = R/G/B while the mouse is held on one
-reset_y         = slider_y + 26;
 
-// group list (SELECT mode), fills the rest of the panel: one row per group, then "+ New group"
-groups_y        = reset_y + 12; // "GROUPS" header + UNGROUP button
+// right of the map: the BEAT picker (ALL, then < 1..4 >), at the bottom of the panel in every mode
+edit_beat       = -1; // which beat's colours the picker edits (0-based), or -1 for ALL of them
+beat_y          = tab_y - 18;
+btn_beat_all    = { x : panel_x,      y : beat_y, w : 18, h : 14 };
+btn_beat_prev   = { x : panel_x + 22, y : beat_y, w : 9,  h : 14 };
+btn_beat_next   = { x : panel_right - 9, y : beat_y, w : 9, h : 14 };
+
+// edit panel (SELECT mode), above the BEAT picker: DESELECT / UNGROUP / NEW GROUP, then the group list
+btn_deselect    = { x : panel_x, y : 4,  w : panel_w, h : 14 };
+btn_ungroup     = { x : panel_x, y : 20, w : panel_w, h : 14 };
+btn_new_group   = { x : panel_x, y : 36, w : panel_w, h : 14 };
+groups_y        = 54;            // "GROUPS" header
 list_y          = groups_y + 10; // first group row
 list_row_h      = 10;
-list_rows       = (display_get_gui_height() - list_y - list_row_h - 2) div list_row_h; // group rows visible at once
+list_rows       = (beat_y - 14 - list_y) div list_row_h; // group rows visible at once
 list_scroll     = 0;   // index of the first group row shown
 
 hover_cx = -1;
@@ -209,12 +289,6 @@ copy_colors = level_copy_colors;
 view_beat = function()
 {
     return max(edit_beat, 0);
-};
-
-// x of BEAT button _i: 0 is ALL, 1..BEATS_PER_MEASURE are the beats
-beat_button_x = function(_i)
-{
-    return (_i == 0) ? beats_x : beats_x + 8 + _i * beats_spacing;
 };
 
 // what the colour picker shows and edits: the brush in PLACE mode, the primary selected wall in
@@ -250,6 +324,12 @@ picker_set = function(_slot, _color)
             }
         }
     }
+};
+
+// true while the bottom bar shows the colour picker: in BUILD mode with COLOR on, and always in EDIT mode
+colors_open = function()
+{
+    return (show_colors && mode == EDITOR_MODE_PLACE) || mode == EDITOR_MODE_SELECT;
 };
 
 // sets slot _slot of colour set _set to _color on the edited beat, or on every beat for ALL
@@ -470,11 +550,69 @@ ui_text = function(_x, _y, _text)
     draw_text_transformed(_x, _y, _text, EDITOR_UI_TEXT_SCALE, EDITOR_UI_TEXT_SCALE, 0);
 };
 
-// true if the mouse is over a text button drawn with ui_text at (_x, _y)
-button_hit = function(_mx, _my, _x, _y, _text)
+// text centred on (_x, _y), at EDITOR_UI_TEXT_SCALE * _scale, with a drop shadow like GD's labels
+ui_text_center = function(_x, _y, _text, _scale = 1, _color = c_white)
 {
-    return point_in_rectangle(_mx, _my, _x, _y,
-        _x + string_width(_text) * EDITOR_UI_TEXT_SCALE, _y + string_height(_text) * EDITOR_UI_TEXT_SCALE);
+    var _s = EDITOR_UI_TEXT_SCALE * _scale;
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    draw_set_color(c_black);
+    draw_text_transformed(_x + 1, _y + 1, _text, _s, _s, 0);
+    draw_set_color(_color);
+    draw_text_transformed(_x, _y, _text, _s, _s, 0);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+};
+
+// true if the mouse is over button _b ({ x, y, w, h })
+rect_hit = function(_mx, _my, _b)
+{
+    return point_in_rectangle(_mx, _my, _b.x, _b.y, _b.x + _b.w - 1, _b.y + _b.h - 1);
+};
+
+// true if the mouse is over round button _c ([centre x, centre y, radius])
+circle_hit = function(_mx, _my, _c)
+{
+    return point_distance(_mx, _my, _c[0], _c[1]) <= _c[2];
+};
+
+// a GD-style chunky button: _fill body with a darker rim and a light top edge, then the label.
+// greyed out when !_enabled
+draw_ui_button = function(_b, _fill, _text, _scale = 1, _enabled = true)
+{
+    var _body = _enabled ? _fill : make_color_rgb(70, 74, 90);
+    var _rim  = merge_color(_body, c_black, 0.55);
+    draw_set_color(_rim);
+    draw_roundrect_ext(_b.x, _b.y, _b.x + _b.w - 1, _b.y + _b.h - 1, 6, 6, false);
+    draw_set_color(_body);
+    draw_roundrect_ext(_b.x + 1, _b.y + 1, _b.x + _b.w - 2, _b.y + _b.h - 3, 5, 5, false);
+    draw_set_color(merge_color(_body, c_white, 0.35));
+    draw_line(_b.x + 4, _b.y + 2, _b.x + _b.w - 5, _b.y + 2);
+    ui_text_center(_b.x + _b.w / 2, _b.y + _b.h / 2 - 1, _text, _scale, _enabled ? c_white : c_gray);
+};
+
+// a round green button (BACK / PLAY), dimmed when !_enabled. the icon is drawn on top by the caller
+draw_round_button = function(_c, _enabled = true)
+{
+    var _body = _enabled ? make_color_rgb(110, 210, 40) : make_color_rgb(70, 90, 70);
+    draw_set_color(merge_color(_body, c_black, 0.6));
+    draw_circle(_c[0], _c[1], _c[2], false);
+    draw_set_color(_body);
+    draw_circle(_c[0], _c[1], _c[2] - 2, false);
+    draw_set_color(merge_color(_body, c_white, 0.3));
+    draw_circle(_c[0], _c[1] - 2, _c[2] - 6, false);
+    draw_set_color(_body);
+    draw_circle(_c[0], _c[1], _c[2] - 5, false);
+};
+
+// top-left corner of palette slot _slot (0-based, on the current page)
+slot_x = function(_slot) { return slots_x + (_slot mod slot_columns) * slot_pitch; };
+slot_y = function(_slot) { return slots_y + (_slot div slot_columns) * slot_pitch; };
+
+// how many pages the open tab's palette fills
+palette_pages = function()
+{
+    return max(1, ceil(array_length(palette_items()) / slots_per_page));
 };
 
 color_to_hex = function(_c)
