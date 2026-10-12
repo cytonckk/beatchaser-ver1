@@ -207,9 +207,8 @@ var _gui_w = display_get_gui_width();
 var _gui_h = display_get_gui_height();
 
 // bottom bar: mode buttons | palette / colour picker | ROTATE + COLOR. the palette tabs sit on top of it
-bar_top       = _gui_h - (EDITOR_PALETTE_ROWS * 20 + 3);
+bar_top       = _gui_h - (EDITOR_PALETTE_ROWS * 20 + 5);
 tab_y         = bar_top - 12;
-tab_w         = 44;
 
 // the panels either side of the screen are as wide as the space a default-sized map leaves. the
 // map goes behind them, everything outside its border is black (see update_map_layout)
@@ -225,7 +224,7 @@ mode_buttons  = [];
 var _mode_order = [EDITOR_MODE_PLACE, EDITOR_MODE_SELECT, EDITOR_MODE_DELETE];
 for (var i = 0; i < 3; i++)
 {
-    array_push(mode_buttons, { mode : _mode_order[i], x : 4, y : bar_top + 3 + i * 20, w : ui_side - 12, h : 18 });
+    array_push(mode_buttons, { mode : _mode_order[i], x : 4, y : bar_top + 5 + i * 20, w : ui_side - 12, h : 18 });
 }
 
 // bottom-centre: the palette, in pages of slot_columns x EDITOR_PALETTE_ROWS slots, with page arrows either side
@@ -235,8 +234,9 @@ slot_pitch    = 20;
 slot_size     = 18;
 slot_columns  = (area_right - area_left + 2) div slot_pitch;
 slots_x       = area_left + (area_right - area_left - (slot_columns * slot_pitch - 2)) div 2;
-slots_y       = bar_top + 3;
+slots_y       = bar_top + 5; // a gap under the tabs so the picked slot's outline doesn't touch them
 slots_per_page = slot_columns * EDITOR_PALETTE_ROWS;
+tab_w         = (slot_columns * slot_pitch + 1) div EDITOR_TAB_COUNT; // the tabs span the slots
 palette_page  = 0;
 page_prev     = { x : ui_side,    y : slots_y + 16, w : 10, h : 24 };
 page_next     = { x : area_right + 2, y : slots_y + 16, w : 10, h : 24 };
@@ -245,8 +245,8 @@ page_next     = { x : area_right + 2, y : slots_y + 16, w : 10, h : 24 };
 panel_x       = _gui_w - ui_side + 8; // right panel / bottom-right column
 panel_w       = _gui_w - 4 - panel_x;
 panel_right   = panel_x + panel_w;
-btn_rotate    = { x : panel_x, y : bar_top + 3,  w : panel_w, h : 28 };
-btn_color     = { x : panel_x, y : bar_top + 33, w : panel_w, h : 28 };
+btn_rotate    = { x : panel_x, y : slots_y,      w : panel_w, h : 28 };
+btn_color     = { x : panel_x, y : slots_y + 30, w : panel_w, h : 28 };
 show_colors   = false; // COLOR (BUILD mode): the picker instead of the palette
 
 // colour picker, in the palette's place
@@ -629,14 +629,14 @@ ui_text = function(_x, _y, _text)
     draw_text_transformed(_x, _y, _text, EDITOR_UI_TEXT_SCALE, EDITOR_UI_TEXT_SCALE, 0);
 };
 
-// text centred on (_x, _y), at EDITOR_UI_TEXT_SCALE * _scale, with a drop shadow like GD's labels
-ui_text_center = function(_x, _y, _text, _scale = 1, _color = c_white)
+// text centred on (_x, _y), at EDITOR_UI_TEXT_SCALE * _scale - shrunk further if it'd be wider
+// than _max_w (0 = no limit), so labels never spill out of their buttons
+ui_text_center = function(_x, _y, _text, _scale = 1, _color = c_white, _max_w = 0)
 {
     var _s = EDITOR_UI_TEXT_SCALE * _scale;
+    if (_max_w > 0) _s = min(_s, _max_w / max(1, string_width(_text)));
     draw_set_halign(fa_center);
     draw_set_valign(fa_middle);
-    draw_set_color(c_black);
-    draw_text_transformed(_x + 1, _y + 1, _text, _s, _s, 0);
     draw_set_color(_color);
     draw_text_transformed(_x, _y, _text, _s, _s, 0);
     draw_set_halign(fa_left);
@@ -655,33 +655,34 @@ circle_hit = function(_mx, _my, _c)
     return point_distance(_mx, _my, _c[0], _c[1]) <= _c[2];
 };
 
-// a GD-style chunky button: _fill body with a darker rim and a light top edge, then the label.
-// greyed out when !_enabled
-draw_ui_button = function(_b, _fill, _text, _scale = 1, _enabled = true)
+// black and white UI (see EDITOR_UI_* in scr_config.gml): a button is a white outline on black, or
+// solid white with black text while _on (the active mode, tab etc). greyed out when !_enabled
+draw_ui_button = function(_b, _text, _on = false, _scale = 1, _enabled = true)
 {
-    var _body = _enabled ? _fill : make_color_rgb(70, 74, 90);
-    var _rim  = merge_color(_body, c_black, 0.55);
-    draw_set_color(_rim);
-    draw_roundrect_ext(_b.x, _b.y, _b.x + _b.w - 1, _b.y + _b.h - 1, 6, 6, false);
-    draw_set_color(_body);
-    draw_roundrect_ext(_b.x + 1, _b.y + 1, _b.x + _b.w - 2, _b.y + _b.h - 3, 5, 5, false);
-    draw_set_color(merge_color(_body, c_white, 0.35));
-    draw_line(_b.x + 4, _b.y + 2, _b.x + _b.w - 5, _b.y + 2);
-    ui_text_center(_b.x + _b.w / 2, _b.y + _b.h / 2 - 1, _text, _scale, _enabled ? c_white : c_gray);
+    var _x2 = _b.x + _b.w - 1;
+    var _y2 = _b.y + _b.h - 1;
+    draw_set_color((_on && _enabled) ? EDITOR_UI_FG : EDITOR_UI_BG);
+    draw_roundrect_ext(_b.x, _b.y, _x2, _y2, 4, 4, false);
+    draw_set_color(_enabled ? EDITOR_UI_FG : EDITOR_UI_DIM);
+    draw_roundrect_ext(_b.x, _b.y, _x2, _y2, 4, 4, true);
+    var _text_color = !_enabled ? EDITOR_UI_DIM : (_on ? EDITOR_UI_BG : EDITOR_UI_FG);
+    ui_text_center(_b.x + _b.w / 2, _b.y + _b.h / 2, _text, _scale, _text_color, _b.w - 6);
 };
 
-// a round green button (BACK / PLAY), dimmed when !_enabled. the icon is drawn on top by the caller
+// a round button (BACK / PLAY): white ring on black, dimmed when !_enabled. the caller draws the
+// icon on top, in ui_icon_color(_enabled)
 draw_round_button = function(_c, _enabled = true)
 {
-    var _body = _enabled ? make_color_rgb(110, 210, 40) : make_color_rgb(70, 90, 70);
-    draw_set_color(merge_color(_body, c_black, 0.6));
+    draw_set_color(EDITOR_UI_BG);
     draw_circle(_c[0], _c[1], _c[2], false);
-    draw_set_color(_body);
-    draw_circle(_c[0], _c[1], _c[2] - 2, false);
-    draw_set_color(merge_color(_body, c_white, 0.3));
-    draw_circle(_c[0], _c[1] - 2, _c[2] - 6, false);
-    draw_set_color(_body);
-    draw_circle(_c[0], _c[1], _c[2] - 5, false);
+    draw_set_color(ui_icon_color(_enabled));
+    draw_circle(_c[0], _c[1], _c[2], true);
+    draw_circle(_c[0], _c[1], _c[2] - 1, true);
+};
+
+ui_icon_color = function(_enabled = true)
+{
+    return _enabled ? EDITOR_UI_FG : EDITOR_UI_DIM;
 };
 
 // top-left corner of palette slot _slot (0-based, on the current page)

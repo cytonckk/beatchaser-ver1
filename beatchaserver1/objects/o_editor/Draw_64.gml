@@ -67,7 +67,7 @@ for (var _cy = _first_row; _cy <= _last_row; _cy++)
 }
 draw_set_alpha(1);
 
-// selected walls
+// selected walls: white outline over a light white wash
 for (var _cy = _first_row; _cy <= _last_row; _cy++)
 {
     for (var _cx = 0; _cx < global.editor_cols; _cx++)
@@ -75,7 +75,11 @@ for (var _cy = _first_row; _cy <= _last_row; _cy++)
         if (!sel[_cx][_cy]) continue;
         var _x = map_x + _cx * _size;
         var _y = _cy * _size - _sy;
-        draw_rectangle_color(_x, _y, _x + _size - 1, _y + _size - 1, c_aqua, c_aqua, c_aqua, c_aqua, true);
+        draw_set_alpha(0.2);
+        draw_set_color(EDITOR_UI_FG);
+        draw_rectangle(_x, _y, _x + _size - 1, _y + _size - 1, false);
+        draw_set_alpha(1);
+        draw_rectangle(_x, _y, _x + _size - 1, _y + _size - 1, true);
     }
 }
 
@@ -86,67 +90,72 @@ if (box_dragging)
     var _y1 = min(box_start[1], box_end[1]) * _size - _sy;
     var _x2 = map_x + (max(box_start[0], box_end[0]) + 1) * _size - 1;
     var _y2 = (max(box_start[1], box_end[1]) + 1) * _size - 1 - _sy;
-    draw_set_alpha(0.25);
-    draw_rectangle_color(_x1, _y1, _x2, _y2, c_aqua, c_aqua, c_aqua, c_aqua, false);
+    draw_set_color(EDITOR_UI_FG);
+    draw_set_alpha(0.15);
+    draw_rectangle(_x1, _y1, _x2, _y2, false);
     draw_set_alpha(1);
-    draw_rectangle_color(_x1, _y1, _x2, _y2, c_aqua, c_aqua, c_aqua, c_aqua, true);
+    draw_rectangle(_x1, _y1, _x2, _y2, true);
 }
 
-// hovered cell (red in DELETE mode)
+// hovered cell (with a cross through it in DELETE mode)
 if (hover_cx >= 0)
 {
-    var _hc = (mode == EDITOR_MODE_DELETE) ? c_red : c_yellow;
-    draw_rectangle_color(_hx, _hy, _hx + _size - 1, _hy + _size - 1, _hc, _hc, _hc, _hc, true);
+    draw_set_color(EDITOR_UI_FG);
+    draw_rectangle(_hx, _hy, _hx + _size - 1, _hy + _size - 1, true);
+    if (mode == EDITOR_MODE_DELETE)
+    {
+        draw_line(_hx + 3, _hy + 3, _hx + _size - 4, _hy + _size - 4);
+        draw_line(_hx + _size - 4, _hy + 3, _hx + 3, _hy + _size - 4);
+    }
 }
 
 // message at the bottom of the map (e.g. PLAY with no START tile)
 if (message != "" && current_time - message_time < EDITOR_MESSAGE_MS)
 {
     var _msg_w = string_width(message) * EDITOR_UI_TEXT_SCALE;
-    var _msg_y = map_view_h - 12;
-    draw_set_color(c_black);
+    var _msg_y = map_view_h - 14;
     var _msg_x = max(map_x, ui_side);
+    draw_set_color(EDITOR_UI_BG);
     draw_rectangle(_msg_x + 4, _msg_y - 2, _msg_x + 8 + _msg_w, _msg_y + 8, false);
-    draw_set_color(c_red);
+    draw_set_color(EDITOR_UI_FG);
+    draw_rectangle(_msg_x + 4, _msg_y - 2, _msg_x + 8 + _msg_w, _msg_y + 8, true);
     ui_text(_msg_x + 6, _msg_y, message);
 }
 
 // --- left: BACK and PLAY ---
 // the side panels sit over the map, so dim the map under them a little
 draw_set_alpha(0.6);
-draw_set_color(c_black);
-if (map_x < ui_side)                           draw_rectangle(0, 0, ui_side - 5, map_view_h, false);
-if (map_x + map_width > panel_x - 4)           draw_rectangle(panel_x - 4, 0, _gui_w, map_view_h, false);
+draw_set_color(EDITOR_UI_BG);
+if (map_x < ui_side)                 draw_rectangle(0, 0, ui_side - 5, map_view_h, false);
+if (map_x + map_width > panel_x - 4) draw_rectangle(panel_x - 4, 0, _gui_w, map_view_h, false);
 draw_set_alpha(1);
 
 draw_round_button(btn_back);
-draw_set_color(c_white);
+draw_set_color(ui_icon_color());
 draw_triangle(btn_back[0] - 6, btn_back[1], btn_back[0], btn_back[1] - 5, btn_back[0], btn_back[1] + 5, false);
 draw_rectangle(btn_back[0], btn_back[1] - 2, btn_back[0] + 5, btn_back[1] + 2, false);
 
 var _can_play = is_array(global.editor_start);
 draw_round_button(btn_play, _can_play);
-draw_set_color(_can_play ? c_white : c_gray);
+draw_set_color(ui_icon_color(_can_play));
 draw_triangle(btn_play[0] - 4, btn_play[1] - 6, btn_play[0] - 4, btn_play[1] + 6, btn_play[0] + 6, btn_play[1], false);
-ui_text_center(btn_play[0], btn_play[1] + btn_play[2] + 6, "PLAY", 1, _can_play ? c_white : c_gray);
+ui_text_center(btn_play[0], btn_play[1] + btn_play[2] + 6, "PLAY", 1, ui_icon_color(_can_play));
 
 // --- right: the edit panel (EDIT mode) ---
 if (mode == EDITOR_MODE_SELECT)
 {
     var _has_sel = (sel_count > 0);
-    draw_ui_button(btn_deselect,  make_color_rgb(70, 160, 90),  "DESELECT",  1, _has_sel);
-    draw_ui_button(btn_ungroup,   make_color_rgb(150, 80, 190), "UNGROUP",   1, _has_sel);
-    draw_ui_button(btn_new_group, make_color_rgb(30, 150, 180), "NEW GROUP", 1, _has_sel);
+    draw_ui_button(btn_deselect,  "DESELECT",  false, 1, _has_sel);
+    draw_ui_button(btn_ungroup,   "UNGROUP",   false, 1, _has_sel);
+    draw_ui_button(btn_new_group, "NEW GROUP", false, 1, _has_sel);
 
-    ui_text_center(panel_x + panel_w / 2, groups_y + 4, "GROUPS");
+    ui_text_center(panel_x + panel_w / 2, groups_y + 4, "GROUPS", 1, EDITOR_UI_MID, panel_w);
 
     var _count = array_length(global.editor_groups);
     var _shown = min(list_rows, _count - list_scroll);
 
-    draw_set_alpha(0.5);
-    draw_set_color(c_black);
-    draw_roundrect_ext(panel_x - 2, list_y - 2, _gui_w - 2, list_y + list_rows * list_row_h + 1, 4, 4, false);
-    draw_set_alpha(1);
+    draw_set_color(EDITOR_UI_DIM);
+    draw_rectangle(panel_x - 2, list_y - 2, _gui_w - 2, list_y + list_rows * list_row_h + 1, true);
 
     for (var i = 0; i < _shown; i++)
     {
@@ -155,15 +164,15 @@ if (mode == EDITOR_MODE_SELECT)
 
         if (rename_group < 0 && point_in_rectangle(_mx, _my, panel_x - 2, _ry, _gui_w - 2, _ry + list_row_h - 1))
         {
-            draw_set_color(make_color_rgb(44, 40, 64));
-            draw_rectangle(panel_x - 2, _ry, _gui_w - 2, _ry + list_row_h - 1, false);
+            draw_set_color(make_color_rgb(40, 40, 40));
+            draw_rectangle(panel_x - 1, _ry, _gui_w - 3, _ry + list_row_h - 1, false);
         }
 
         // checkbox: filled = all of the selection is in this group, dash = some of it
         var _bx = panel_x;
         var _by = _ry + 2;
         var _state = group_membership(_group);
-        draw_set_color(_has_sel ? c_white : c_dkgray);
+        draw_set_color(_has_sel ? EDITOR_UI_FG : EDITOR_UI_DIM);
         draw_rectangle(_bx, _by, _bx + 5, _by + 5, true);
         if (_state == 2) draw_rectangle(_bx + 2, _by + 2, _bx + 3, _by + 3, false);
         if (_state == 1) draw_line(_bx + 1, _by + 3, _bx + 5, _by + 3);
@@ -177,69 +186,84 @@ if (mode == EDITOR_MODE_SELECT)
         }
 
         var _tx = panel_x + 22;
+        var _name_w = _gui_w - 4 - _tx; // names that don't fit are cut short with ".."
         if (_group == rename_group)
         {
             var _caret = ((current_time div 500) mod 2 == 0) ? "|" : "";
-            draw_set_color(c_black);
+            draw_set_color(EDITOR_UI_BG);
             draw_rectangle(_tx - 2, _ry, _gui_w - 2, _ry + list_row_h - 1, false);
-            draw_set_color(c_yellow);
+            draw_set_color(EDITOR_UI_FG);
             draw_rectangle(_tx - 2, _ry, _gui_w - 2, _ry + list_row_h - 1, true);
-            ui_text(_tx, _ry + 1, keyboard_string + _caret);
+            var _typed = keyboard_string + _caret;
+            while (string_length(_typed) > 1 && string_width(_typed) * EDITOR_UI_TEXT_SCALE > _name_w) _typed = string_delete(_typed, 1, 1); // show the end while typing
+            ui_text(_tx, _ry + 1, _typed);
         }
         else
         {
-            draw_set_color(c_white);
-            ui_text(_tx, _ry + 1, global.editor_groups[_group].name);
+            var _name = global.editor_groups[_group].name;
+            if (string_width(_name) * EDITOR_UI_TEXT_SCALE > _name_w)
+            {
+                while (string_length(_name) > 1 && string_width(_name + "..") * EDITOR_UI_TEXT_SCALE > _name_w) _name = string_copy(_name, 1, string_length(_name) - 1);
+                _name += "..";
+            }
+            draw_set_color(EDITOR_UI_FG);
+            ui_text(_tx, _ry + 1, _name);
         }
     }
 
     // scroll hints if there are groups above / below
-    draw_set_color(c_gray);
+    draw_set_color(EDITOR_UI_MID);
     if (list_scroll > 0)               ui_text(panel_right - 4, list_y, "^");
     if (list_scroll + _shown < _count) ui_text(panel_right - 4, list_y + (list_rows - 1) * list_row_h, "v");
 }
 
+// arrow buttons (level size, BEAT, palette pages): a triangle pointing left (_dir -1) or right (1) inside _b
+var _draw_arrow = function(_b, _dir)
+{
+    var _cy  = _b.y + _b.h / 2;
+    var _x1  = _b.x + 1;
+    var _x2  = _b.x + _b.w - 2;
+    var _tip = (_dir < 0) ? _x1 : _x2;
+    var _bak = (_dir < 0) ? _x2 : _x1;
+    var _r   = min(_b.h / 2 - 1, _b.w);
+    draw_set_color(EDITOR_UI_FG);
+    draw_triangle(_tip, _cy, _bak, _cy - _r, _bak, _cy + _r, false);
+};
+
 // --- right: level size (BUILD / DELETE mode) ---
 if (mode != EDITOR_MODE_SELECT)
 {
-    ui_text_center(panel_x + panel_w / 2, size_y + 3, "LEVEL SIZE");
-    var _rows_info = [[btn_cols_less, btn_cols_more, "W", global.editor_cols], [btn_rows_less, btn_rows_more, "H", global.editor_rows]];
+    ui_text_center(panel_x + panel_w / 2, size_y + 3, "LEVEL SIZE", 1, EDITOR_UI_MID, panel_w);
+    var _size_rows = [[btn_cols_less, btn_cols_more, "W", global.editor_cols], [btn_rows_less, btn_rows_more, "H", global.editor_rows]];
     for (var i = 0; i < 2; i++)
     {
-        var _less = _rows_info[i][0];
-        var _more = _rows_info[i][1];
+        var _less = _size_rows[i][0];
+        var _more = _size_rows[i][1];
         var _my2  = _less.y + _less.h / 2;
-        ui_text_center(panel_x + 4, _my2, _rows_info[i][2], 1, c_gray);
-        draw_set_color(c_aqua);
-        draw_triangle(_less.x + 1, _my2, _less.x + 8, _less.y + 1, _less.x + 8, _less.y + _less.h - 1, false);
-        draw_triangle(_more.x + 8, _my2, _more.x + 1, _more.y + 1, _more.x + 1, _more.y + _more.h - 1, false);
-        ui_text_center((_less.x + _less.w + _more.x) / 2, _my2, string(_rows_info[i][3]), 1.25);
+        ui_text_center(panel_x + 4, _my2, _size_rows[i][2], 1, EDITOR_UI_MID);
+        _draw_arrow(_less, -1);
+        _draw_arrow(_more, 1);
+        ui_text_center((_less.x + _less.w + _more.x) / 2, _my2, string(_size_rows[i][3]), 1.25, EDITOR_UI_FG, _more.x - _less.x - _less.w - 2);
     }
 }
 
-// --- right: BEAT picker, like GD's layer arrows - cyan ALL, then pink < beat > ---
-ui_text_center(panel_x + panel_w / 2, beat_y - 6, "BEAT");
-draw_ui_button(btn_beat_all, (edit_beat < 0) ? make_color_rgb(40, 210, 230) : make_color_rgb(40, 120, 150), "ALL");
-var _pink = make_color_rgb(240, 90, 220);
-draw_set_color(merge_color(_pink, c_black, 0.5));
-draw_triangle(btn_beat_prev.x, beat_y + 7, btn_beat_prev.x + 8, beat_y, btn_beat_prev.x + 8, beat_y + 14, false);
-draw_triangle(btn_beat_next.x + 8, beat_y + 7, btn_beat_next.x, beat_y, btn_beat_next.x, beat_y + 14, false);
-draw_set_color(_pink);
-draw_triangle(btn_beat_prev.x + 2, beat_y + 7, btn_beat_prev.x + 7, beat_y + 3, btn_beat_prev.x + 7, beat_y + 11, false);
-draw_triangle(btn_beat_next.x + 6, beat_y + 7, btn_beat_next.x + 1, beat_y + 3, btn_beat_next.x + 1, beat_y + 11, false);
+// --- right: BEAT picker, like GD's layer arrows - ALL, then < beat > ---
+ui_text_center(panel_x + panel_w / 2, beat_y - 6, "BEAT", 1, EDITOR_UI_MID, panel_w);
+draw_ui_button(btn_beat_all, "ALL", edit_beat < 0);
+_draw_arrow(btn_beat_prev, -1);
+_draw_arrow(btn_beat_next, 1);
 ui_text_center((btn_beat_prev.x + btn_beat_prev.w + btn_beat_next.x) / 2, beat_y + 7, (edit_beat < 0) ? "-" : string(edit_beat + 1), 1.5);
 
 // --- bottom bar ---
-var _bar_fill = make_color_rgb(22, 28, 48);
-draw_set_color(_bar_fill);
+draw_set_color(EDITOR_UI_BG);
 draw_rectangle(0, bar_top, _gui_w, _gui_h, false);
-draw_set_color(make_color_rgb(70, 90, 140));
+draw_set_color(EDITOR_UI_FG);
 draw_line(0, bar_top, _gui_w, bar_top);
-draw_set_color(make_color_rgb(50, 60, 90));
-draw_line(ui_side - 4, bar_top + 4, ui_side - 4, _gui_h - 4);
-draw_line(panel_x - 4, bar_top + 4, panel_x - 4, _gui_h - 4);
+draw_set_color(EDITOR_UI_DIM);
+draw_line(ui_side - 4, bar_top + 5, ui_side - 4, _gui_h - 3);
+draw_line(panel_x - 4, bar_top + 5, panel_x - 4, _gui_h - 3);
 
-// palette tabs, sitting on top of the bar (BUILD mode only)
+// palette tabs, sitting on top of the bar (BUILD mode only). the open one is white and joins the bar
 if (mode == EDITOR_MODE_PLACE && !colors_open())
 {
     var _tab_names = EDITOR_TAB_NAMES;
@@ -248,34 +272,32 @@ if (mode == EDITOR_MODE_PLACE && !colors_open())
         var _tx1 = slots_x + i * tab_w;
         var _tx2 = _tx1 + tab_w - 3;
         var _on  = (tab == i);
-        draw_set_color(_on ? _bar_fill : make_color_rgb(40, 48, 74));
-        draw_roundrect_ext(_tx1, tab_y, _tx2, bar_top + (_on ? 1 : -1), 4, 4, false);
-        draw_set_color(_on ? make_color_rgb(70, 90, 140) : make_color_rgb(60, 70, 100));
-        draw_roundrect_ext(_tx1, tab_y, _tx2, bar_top + 2, 4, 4, true);
-        if (_on)
-        {
-            draw_set_color(_bar_fill);
-            draw_line(_tx1 + 1, bar_top, _tx2 - 1, bar_top);
-        }
-        ui_text_center((_tx1 + _tx2) / 2, tab_y + 6, _tab_names[i], 1, _on ? c_white : c_gray);
+        draw_set_color(_on ? EDITOR_UI_FG : EDITOR_UI_BG);
+        draw_roundrect_ext(_tx1, tab_y, _tx2, bar_top + 3, 4, 4, false);
+        draw_set_color(_on ? EDITOR_UI_FG : EDITOR_UI_DIM);
+        draw_roundrect_ext(_tx1, tab_y, _tx2, bar_top + 3, 4, 4, true);
+        // cut the tabs off at the bar's top edge
+        draw_set_color(EDITOR_UI_BG);
+        draw_rectangle(_tx1, bar_top + 1, _tx2, bar_top + 3, false);
+        ui_text_center((_tx1 + _tx2) / 2, (tab_y + bar_top) / 2, _tab_names[i], 1, _on ? EDITOR_UI_BG : EDITOR_UI_MID, tab_w - 8);
     }
 }
 
-// mode buttons: the active one cyan, the others green (like BUILD / EDIT / DELETE in GD)
+// mode buttons: the active one solid white
 var _mode_names = EDITOR_MODE_NAMES;
 for (var i = 0; i < array_length(mode_buttons); i++)
 {
     var _b = mode_buttons[i];
-    draw_ui_button(_b, (mode == _b.mode) ? make_color_rgb(40, 210, 230) : make_color_rgb(90, 200, 40), _mode_names[_b.mode], 1.5);
+    draw_ui_button(_b, _mode_names[_b.mode], mode == _b.mode, 1.5);
 }
 
 // ROTATE / COLOR
-draw_ui_button(btn_rotate, make_color_rgb(90, 200, 40), "ROTATE", 1.25, mode != EDITOR_MODE_DELETE);
-draw_ui_button(btn_color, colors_open() ? make_color_rgb(40, 210, 230) : make_color_rgb(90, 200, 40), "COLOR", 1.25, mode == EDITOR_MODE_PLACE);
+draw_ui_button(btn_rotate, "ROTATE", false, 1.25, mode != EDITOR_MODE_DELETE);
+draw_ui_button(btn_color, "COLOR", colors_open(), 1.25, mode == EDITOR_MODE_PLACE);
 
 if (mode == EDITOR_MODE_DELETE)
 {
-    ui_text_center((area_left + area_right) / 2, slots_y + 22, "Click or drag on the map to delete", 1.25, c_ltgray);
+    ui_text_center((area_left + area_right) / 2, slots_y + 29, "Click or drag on the map to delete", 1.25, EDITOR_UI_MID, area_right - area_left);
 }
 else if (!colors_open())
 {
@@ -288,10 +310,8 @@ else if (!colors_open())
         var _sx = slot_x(_slot);
         var _sy2 = slot_y(_slot);
         var _has = (_first + _slot < array_length(_items));
-        draw_set_color(_has ? make_color_rgb(150, 155, 170) : make_color_rgb(45, 52, 78));
-        draw_roundrect_ext(_sx, _sy2, _sx + slot_size - 1, _sy2 + slot_size - 1, 3, 3, false);
-        draw_set_color(make_color_rgb(30, 32, 44));
-        draw_rectangle(_sx + 1, _sy2 + 1, _sx + slot_size - 2, _sy2 + slot_size - 2, false);
+        draw_set_color(_has ? EDITOR_UI_MID : make_color_rgb(40, 40, 40));
+        draw_roundrect_ext(_sx, _sy2, _sx + slot_size - 1, _sy2 + slot_size - 1, 3, 3, true);
     }
 
     shader_set(sh_tile_recolor);
@@ -302,8 +322,8 @@ else if (!colors_open())
         if (_i >= array_length(_items)) break;
         var _tx = slot_x(_slot) + 1;
         var _ty = slot_y(_slot) + 1;
-        if (tab == EDITOR_TAB_WALLS)         draw_sheet_tile(palette[_i].tile, _tx, _ty);
-        else if (tab == EDITOR_TAB_DECO)     draw_deco(deco_palette[_i].deco, _tx, _ty);
+        if (tab == EDITOR_TAB_WALLS)            draw_sheet_tile(palette[_i].tile, _tx, _ty);
+        else if (tab == EDITOR_TAB_DECO)        draw_deco(deco_palette[_i].deco, _tx, _ty);
         else if (interact_palette[_i].dir >= 0) draw_conveyor(interact_palette[_i].dir, _tx, _ty);
     }
     shader_reset();
@@ -320,24 +340,22 @@ else if (!colors_open())
 
         if (palette_is_picked(_i))
         {
-            draw_rectangle_color(_sx - 1, _sy2 - 1, _sx + slot_size, _sy2 + slot_size, c_aqua, c_aqua, c_aqua, c_aqua, true);
-            draw_rectangle_color(_sx, _sy2, _sx + slot_size - 1, _sy2 + slot_size - 1, c_aqua, c_aqua, c_aqua, c_aqua, true);
+            draw_set_color(EDITOR_UI_FG);
+            draw_rectangle(_sx - 1, _sy2 - 1, _sx + slot_size, _sy2 + slot_size, true);
+            draw_rectangle(_sx, _sy2, _sx + slot_size - 1, _sy2 + slot_size - 1, true);
         }
     }
 
-    // page arrows (cyan, like GD's) and page dots, when there's more than one page
+    // page arrows and page dots, when there's more than one page
     var _pages = palette_pages();
     if (_pages > 1)
     {
-        var _cyan = make_color_rgb(40, 210, 230);
-        var _ay   = page_prev.y + page_prev.h / 2;
-        draw_set_color(_cyan);
-        draw_triangle(page_prev.x + 1, _ay, page_prev.x + 9, _ay - 8, page_prev.x + 9, _ay + 8, false);
-        draw_triangle(page_next.x + 9, _ay, page_next.x + 1, _ay - 8, page_next.x + 1, _ay + 8, false);
+        _draw_arrow(page_prev, -1);
+        _draw_arrow(page_next, 1);
 
         for (var p = 0; p < _pages; p++)
         {
-            draw_set_color((p == palette_page) ? c_white : c_dkgray);
+            draw_set_color((p == palette_page) ? EDITOR_UI_FG : EDITOR_UI_DIM);
             draw_circle((area_left + area_right) / 2 + (p - (_pages - 1) / 2) * 6, _gui_h - 1, 1, false);
         }
     }
@@ -356,38 +374,44 @@ else
     {
         var _sx = swatch_x + i * swatch_spacing;
         var _c  = _colors[i];
-        var _frame = (i == selected_color) ? c_aqua : make_color_rgb(150, 155, 170);
-        draw_rectangle_color(_sx - 2, swatch_y - 2, _sx + swatch_size + 1, swatch_y + swatch_size + 1, _frame, _frame, _frame, _frame, false);
+        var _on = (i == selected_color);
+        draw_set_color(_on ? EDITOR_UI_FG : EDITOR_UI_DIM);
+        draw_rectangle(_sx - 2, swatch_y - 2, _sx + swatch_size + 1, swatch_y + swatch_size + 1, false);
         draw_rectangle_color(_sx, swatch_y, _sx + swatch_size - 1, swatch_y + swatch_size - 1, _c, _c, _c, _c, false);
-        ui_text_center(_sx + swatch_size / 2, swatch_y + swatch_size + 8, _names[i], 1, (i == selected_color) ? c_aqua : c_gray);
+        ui_text_center(_sx + swatch_size / 2, swatch_y + swatch_size + 8, _names[i], 1, _on ? EDITOR_UI_FG : EDITOR_UI_MID, swatch_spacing - 2);
     }
-
-    var _sel   = _colors[selected_color];
-    var _rgb   = [colour_get_red(_sel), colour_get_green(_sel), colour_get_blue(_sel)];
-    var _label = ["R", "G", "B"];
-    var _tint  = [c_red, c_lime, c_blue];
-
-    for (var i = 0; i < 3; i++)
-    {
-        var _by = slider_y + i * slider_spacing;
-        var _fill = slider_x + slider_width * _rgb[i] / 255;
-
-        ui_text_center(slider_x - 6, _by + slider_height / 2, _label[i], 1, c_gray);
-
-        draw_set_color(c_dkgray);
-        draw_rectangle(slider_x, _by, slider_x + slider_width, _by + slider_height, false);
-        draw_set_color(_tint[i]);
-        draw_rectangle(slider_x, _by, _fill, _by + slider_height, false);
-        draw_set_color(c_white);
-        draw_rectangle(_fill - 1, _by - 1, _fill, _by + slider_height + 1, false);
-    }
-
-    draw_ui_button(btn_reset, make_color_rgb(200, 90, 60), "RESET", 1, _enabled);
-    draw_set_alpha(_enabled ? 1 : 0.3);
-    ui_text_center(btn_reset.x + btn_reset.w + 22, btn_reset.y + btn_reset.h / 2, color_to_hex(_sel), 1, c_gray);
     draw_set_alpha(1);
 
-    if (!_enabled) ui_text_center((swatch_x + slider_x) / 2 + 20, slots_y + 54, "select something to recolour it", 1, c_ltgray);
+    var _sel = _colors[selected_color];
+    if (_enabled)
+    {
+        // the sliders are the one place colour stays, since they're showing the colour being made
+        var _rgb   = [colour_get_red(_sel), colour_get_green(_sel), colour_get_blue(_sel)];
+        var _label = ["R", "G", "B"];
+        var _tint  = [c_red, c_lime, c_blue];
+
+        for (var i = 0; i < 3; i++)
+        {
+            var _by = slider_y + i * slider_spacing;
+            var _fill = slider_x + slider_width * _rgb[i] / 255;
+
+            ui_text_center(slider_x - 6, _by + slider_height / 2, _label[i], 1, EDITOR_UI_MID);
+
+            draw_set_color(make_color_rgb(40, 40, 40));
+            draw_rectangle(slider_x, _by, slider_x + slider_width, _by + slider_height, false);
+            draw_set_color(_tint[i]);
+            draw_rectangle(slider_x, _by, _fill, _by + slider_height, false);
+            draw_set_color(EDITOR_UI_FG);
+            draw_rectangle(_fill - 1, _by - 1, _fill, _by + slider_height + 1, false);
+        }
+    }
+    else
+    {
+        ui_text_center(slider_x + slider_width / 2, slider_y + slider_spacing, "select something to recolour it", 1, EDITOR_UI_MID, slider_width + 10);
+    }
+
+    draw_ui_button(btn_reset, "RESET", false, 1, _enabled);
+    ui_text_center(btn_reset.x + btn_reset.w + 22, btn_reset.y + btn_reset.h / 2, color_to_hex(_sel), 1, _enabled ? EDITOR_UI_MID : EDITOR_UI_DIM, 40);
 }
 
 draw_set_alpha(1);

@@ -259,6 +259,10 @@ function ease_out_elastic(t)
 #macro EDITOR_DOUBLE_CLICK_MS 400     // max ms between clicks on a group name to start renaming it
 #macro EDITOR_GROUP_NAME_MAX  16      // max characters in a group name
 #macro EDITOR_UI_TEXT_SCALE  0.5     // size of the editor panel's text (1 = the default font's size)
+#macro EDITOR_UI_FG   c_white                     // editor UI colours: black and white for now
+#macro EDITOR_UI_BG   c_black
+#macro EDITOR_UI_DIM  make_color_rgb(90, 90, 90)  // disabled buttons, empty slots, hints
+#macro EDITOR_UI_MID  make_color_rgb(160, 160, 160) // secondary labels
 #macro EDITOR_TAB_WALLS    0          // palette tabs (see o_editor), Q / E cycle through them
 #macro EDITOR_TAB_INTERACT 1
 #macro EDITOR_TAB_DECO     2
