@@ -43,7 +43,7 @@ else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
     }
     else if (tab == EDITOR_TAB_INTERACT)
     {
-        draw_conveyor(conveyor_dir, _hx, _hy, 0.5);
+        draw_interact(interact_pick, _hx, _hy, 0.5, _beat);
     }
     else
     {
@@ -311,7 +311,7 @@ if (!colors_open())
         var _ty = slot_y(_slot) + 1;
         if (tab == EDITOR_TAB_WALLS)            draw_sheet_tile(palette[_i].tile, _tx, _ty);
         else if (tab == EDITOR_TAB_DECO)        draw_deco(deco_palette[_i].deco, _tx, _ty);
-        else if (interact_palette[_i].dir >= 0) draw_conveyor(interact_palette[_i].dir, _tx, _ty);
+        else if (interact_palette[_i].dir >= 0) draw_interact(interact_palette[_i].dir, _tx, _ty, 1, _beat);
     }
     shader_reset();
 

@@ -131,14 +131,14 @@ if (mode == EDITOR_MODE_PLACE && !_ctrl)
 // --- Delete / Backspace: delete the selection (EDIT mode) ---
 if (mode == EDITOR_MODE_SELECT && sel_count > 0 && (keyboard_check_pressed(vk_delete) || keyboard_check_pressed(vk_backspace))) delete_selection();
 
-// --- R rotates: the conveyor brush in BUILD mode (switching back to conveyors if START was
-// picked), the selected conveyors in EDIT mode ---
+// --- R rotates: the conveyor brush in BUILD mode (switching back from START to the last interact
+// piece if START was picked), the selected conveyors in EDIT mode. other pieces don't turn ---
 if (keyboard_check_pressed(ord("R")))
 {
     if (mode == EDITOR_MODE_PLACE)
     {
-        if (placing_start) placing_start = false;
-        else               conveyor_dir  = rotate_dir(conveyor_dir);
+        if (placing_start)                         placing_start = false;
+        else if (level_is_conveyor(interact_pick)) interact_pick = rotate_dir(interact_pick);
     }
     else                           rotate_selection();
 }
@@ -224,7 +224,7 @@ if (mode == EDITOR_MODE_PLACE)
                 case EDITOR_TAB_WALLS:    set_wall(_cx, _cy, selected);         break;
                 case EDITOR_TAB_INTERACT:
                     if (placing_start) set_start(_cx, _cy);
-                    else               set_conveyor(_cx, _cy, conveyor_dir);
+                    else               set_interact(_cx, _cy, interact_pick);
                     break;
                 case EDITOR_TAB_DECO:     set_deco(_cx, _cy, deco_pick);        break;
             }

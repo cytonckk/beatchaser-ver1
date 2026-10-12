@@ -103,13 +103,41 @@ function level_draw_deco(_deco, _x, _y, _alpha = 1)
         EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
 }
 
-// _dir is 0 right, 1 up, 2 left, 3 down
-function level_draw_conveyor(_dir, _x, _y, _alpha = 1)
+// true if interact piece _piece is a conveyor belt (0 right, 1 up, 2 left, 3 down)
+function level_is_conveyor(_piece)
+{
+    return (_piece >= 0 && _piece < 4);
+}
+
+// true if spikes are raised on beat _beat (0-based) - beats 1 & 3, same as spike_is_up
+function level_spike_up_on(_beat)
+{
+    return (_beat mod 2 == 0);
+}
+
+// draws interact piece _piece (a conveyor direction or an EDITOR_PIECE_* value, see scr_config.gml).
+// _beat (0-based) picks whether a spike is drawn raised or lowered
+function level_draw_interact(_piece, _x, _y, _alpha = 1, _beat = 0)
 {
     static _cols = EDITOR_CONVEYOR_COLS;
-    var _left = (_cols[_dir] - 1) * EDITOR_TILE_SIZE;
-    var _top  = (EDITOR_CONVEYOR_TILE_ROW - 1) * EDITOR_TILE_SIZE;
-    draw_sprite_part_ext(EDITOR_INTERACT_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
+    var _rc;
+    if (level_is_conveyor(_piece)) _rc = [EDITOR_CONVEYOR_TILE_ROW, _cols[_piece]];
+    else switch (_piece)
+    {
+        case EDITOR_PIECE_SPIKE: _rc = level_spike_up_on(_beat) ? EDITOR_SPIKE_UP_TILE : EDITOR_SPIKE_DOWN_TILE; break;
+        case EDITOR_PIECE_DOOR:  _rc = EDITOR_DOOR_TILE;  break;
+        case EDITOR_PIECE_KEY:   _rc = EDITOR_KEY_TILE;   break;
+        default:                 _rc = EDITOR_CRATE_TILE; break;
+    }
+    draw_sprite_part_ext(EDITOR_INTERACT_TILESET, 0, (_rc[1] - 1) * EDITOR_TILE_SIZE, (_rc[0] - 1) * EDITOR_TILE_SIZE,
+        EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
+}
+
+// doors, keys and crates can disappear or move in the playtest, so there they're drawn from their
+// game objects (see o_playtest's Draw event) instead of from the level
+function level_is_movable(_piece)
+{
+    return (_piece == EDITOR_PIECE_DOOR || _piece == EDITOR_PIECE_KEY || _piece == EDITOR_PIECE_CRATE);
 }
 
 // the START tile marker. not recoloured - draw it with the shader off
@@ -119,10 +147,11 @@ function level_draw_start(_x, _y, _alpha = 1)
         EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
 }
 
-// draws map rows _first_row.._last_row (border, walls, conveyors, decorations), each recoloured
+// draws map rows _first_row.._last_row (border, walls, interact pieces, decorations), each recoloured
 // with its own colours for beat _beat (0-based; the border always uses the defaults). cell
-// (cx, cy) lands at (cx * size + _x_offset, cy * size + _y_offset). sets and resets sh_tile_recolor itself
-function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0)
+// (cx, cy) lands at (cx * size + _x_offset, cy * size + _y_offset). doors, keys and crates are left
+// out if _skip_movables (the playtest draws those itself). sets and resets sh_tile_recolor itself
+function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0, _skip_movables = false)
 {
     var _size     = EDITOR_TILE_SIZE;
     var _defaults = EDITOR_DEFAULT_COLORS;
@@ -147,8 +176,10 @@ function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0
             }
             else if (global.editor_interact[_cx][_cy] >= 0)
             {
+                var _piece = global.editor_interact[_cx][_cy];
+                if (_skip_movables && level_is_movable(_piece)) continue;
                 level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
-                level_draw_conveyor(global.editor_interact[_cx][_cy], _x, _y);
+                level_draw_interact(_piece, _x, _y, 1, _beat);
             }
             else if (global.editor_map[_cx][_cy] >= 0)
             {

@@ -270,13 +270,27 @@ function ease_out_elastic(t)
 #macro EDITOR_PALETTE_ROWS 3          // rows of palette slots in the bottom bar (more items go on extra pages)
 
 // --- level editor interactables (INTERACT tab, see o_editor) ---
-// conveyor belts come from row EDITOR_CONVEYOR_TILE_ROW of EDITOR_INTERACT_TILESET, one column per
-// direction. directions are stored as 0 right, 1 up, 2 left, 3 down; R rotates clockwise
-// (right -> down -> left -> up). like walls they use the 4 editor colours, so they can be
-// recoloured, selected, grouped and moved the same way. 1-based rows/columns.
+// global.editor_interact holds one piece per cell: a conveyor belt (0 right, 1 up, 2 left, 3 down -
+// R rotates clockwise, right -> down -> left -> up), or a spike, door, key or crate (the
+// EDITOR_PIECE_* values). like walls they use the 4 editor colours, so they can be recoloured,
+// selected, grouped and moved the same way. in the playtest each one becomes the game object that
+// does the same thing in rm_game (o_conveyor_*, o_spike, o_door, o_key, o_box). the art all comes
+// from EDITOR_INTERACT_TILESET, 1-based rows/columns:
+//   conveyors - row EDITOR_CONVEYOR_TILE_ROW, one column per direction
+//   the rest  - [row, column] below. spikes have a raised and a lowered tile, and show whichever
+//               they'd be on the beat being shown (up on beats 1 & 3, see spike_is_up)
 #macro EDITOR_INTERACT_TILESET interact_tiles
 #macro EDITOR_CONVEYOR_TILE_ROW 5
 #macro EDITOR_CONVEYOR_COLS [1, 2, 3, 4] // columns for right, up, left, down
+#macro EDITOR_PIECE_SPIKE 4
+#macro EDITOR_PIECE_DOOR  5
+#macro EDITOR_PIECE_KEY   6
+#macro EDITOR_PIECE_CRATE 7
+#macro EDITOR_SPIKE_UP_TILE   [3, 5]
+#macro EDITOR_SPIKE_DOWN_TILE [4, 5]
+#macro EDITOR_DOOR_TILE       [3, 2]
+#macro EDITOR_KEY_TILE        [3, 3]
+#macro EDITOR_CRATE_TILE      [3, 1]
 
 // --- level editor decorations (DECO tab, see o_editor) ---
 // each [row, column] pair is one decoration tile from EDITOR_DECO_TILESET, in palette order. they're recoloured like walls, but only the

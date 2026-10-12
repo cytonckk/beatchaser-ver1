@@ -16,7 +16,8 @@
 // delete it, NEW LEVEL for an empty one; the last one is reopened when the game next starts),
 // IMPORT and EXPORT (a level file anywhere, through a file dialog).
 //
-// a cell holds one piece - a wall, an interactable (conveyor belt or the START tile) or a decoration - or nothing.
+// a cell holds one piece - a wall, an interactable (conveyor belt, spike, door, key, crate or the START tile)
+// or a decoration - or nothing.
 // placing a piece replaces whatever was there.
 // every piece has its own outline/base 1/base 2/base 3 colours - one set for each of the 4 beats
 // of the measure, which the playtest swaps between on the beat. the BEAT picker (right panel)
@@ -77,12 +78,14 @@ tab = EDITOR_TAB_WALLS;
 
 // each tab's palette is a list of items, laid out in the bottom bar's slots in order (see slot_x)
 
-// INTERACT palette: all four conveyor directions, then the START tile (dir -1).
-// conveyor_dir is the brush direction, placing_start is true when the START tile is picked instead
-conveyor_dir  = 0;
+// INTERACT palette: all four conveyor directions, the spike, door, key and crate (EDITOR_PIECE_*),
+// then the START tile (dir -1). each item's dir is the piece it places, in palette order, so an
+// item's index is also its piece. interact_pick is the brush (a piece), placing_start is true when
+// the START tile is picked instead
+interact_pick = 0;
 placing_start = false;
 interact_palette = [];
-for (var _dir = 0; _dir < 4; _dir++)
+for (var _dir = 0; _dir <= EDITOR_PIECE_CRATE; _dir++)
 {
     array_push(interact_palette, { dir : _dir });
 }
@@ -124,7 +127,7 @@ palette_is_picked = function(_i)
     switch (tab)
     {
         case EDITOR_TAB_WALLS:    return palette[_i].tile == selected;
-        case EDITOR_TAB_INTERACT: return (interact_palette[_i].dir < 0) ? placing_start : (!placing_start && interact_palette[_i].dir == conveyor_dir);
+        case EDITOR_TAB_INTERACT: return (interact_palette[_i].dir < 0) ? placing_start : (!placing_start && interact_palette[_i].dir == interact_pick);
         default:                  return deco_palette[_i].deco == deco_pick;
     }
 };
@@ -138,7 +141,7 @@ palette_pick = function(_i)
         case EDITOR_TAB_INTERACT:
             var _dir = interact_palette[_i].dir;
             placing_start = (_dir < 0);
-            if (!placing_start) conveyor_dir = _dir;
+            if (!placing_start) interact_pick = _dir;
             break;
         default: deco_pick = deco_palette[_i].deco; break;
     }
@@ -286,7 +289,7 @@ is_border_cell  = level_is_border;
 border_tile_at  = level_border_tile;
 draw_sheet_tile = level_draw_wall;
 draw_deco       = level_draw_deco;
-draw_conveyor   = level_draw_conveyor;
+draw_interact   = level_draw_interact;
 
 copy_colors = level_copy_colors;
 
@@ -819,12 +822,12 @@ eyedrop = function(_cx, _cy)
         selected = (global.editor_map[_cx][_cy] div sheet_columns) * sheet_columns;
         for (var i = 0; i < array_length(palette); i++) if (palette[i].tile == selected) _i = i;
     }
-    else if (is_conveyor_at(_cx, _cy))
+    else if (is_interact_at(_cx, _cy))
     {
         tab = EDITOR_TAB_INTERACT;
         placing_start = false;
-        conveyor_dir  = global.editor_interact[_cx][_cy];
-        _i = conveyor_dir;
+        interact_pick  = global.editor_interact[_cx][_cy];
+        _i = interact_pick;
     }
     else if (is_deco_at(_cx, _cy))
     {
@@ -995,7 +998,7 @@ levels_rename_rect = function(_name, _y)
     return { x : _del.x - 34, y : _y + 1, w : 30, h : lv_row_h - 2 };
 };
 
-is_conveyor_at = function(_cx, _cy)
+is_interact_at = function(_cx, _cy)
 {
     if (_cx < 0 || _cy < 0 || _cx >= global.editor_cols || _cy >= global.editor_rows) return false;
     return (global.editor_interact[_cx][_cy] >= 0);
@@ -1004,7 +1007,7 @@ is_conveyor_at = function(_cx, _cy)
 // anything (wall or interactable) in the cell
 is_filled_at = function(_cx, _cy)
 {
-    return is_wall_at(_cx, _cy) || is_conveyor_at(_cx, _cy) || is_deco_at(_cx, _cy);
+    return is_wall_at(_cx, _cy) || is_interact_at(_cx, _cy) || is_deco_at(_cx, _cy);
 };
 
 // clockwise: right -> down -> left -> up
@@ -1044,12 +1047,13 @@ prepare_cell = function(_cx, _cy, _same_kind)
     global.editor_cell_colors[_cx][_cy] = copy_colors(global.editor_colors);
 };
 
-// places a conveyor facing _dir, replacing whatever is in the cell
-set_conveyor = function(_cx, _cy, _dir)
+// places interact piece _piece (a conveyor direction, a spike, door, key or crate), replacing
+// whatever is in the cell. swapping one interact piece for another keeps its colours
+set_interact = function(_cx, _cy, _piece)
 {
-    if (global.editor_interact[_cx][_cy] == _dir) return;
-    prepare_cell(_cx, _cy, is_conveyor_at(_cx, _cy));
-    global.editor_interact[_cx][_cy] = _dir;
+    if (global.editor_interact[_cx][_cy] == _piece) return;
+    prepare_cell(_cx, _cy, is_interact_at(_cx, _cy));
+    global.editor_interact[_cx][_cy] = _piece;
 };
 
 // places decoration _deco (index into EDITOR_DECO_TILES), replacing whatever is in the cell
@@ -1067,7 +1071,7 @@ rotate_selection = function()
     {
         for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
-            if (sel[_cx][_cy] && is_conveyor_at(_cx, _cy)) global.editor_interact[_cx][_cy] = rotate_dir(global.editor_interact[_cx][_cy]);
+            if (sel[_cx][_cy] && level_is_conveyor(global.editor_interact[_cx][_cy])) global.editor_interact[_cx][_cy] = rotate_dir(global.editor_interact[_cx][_cy]);
         }
     }
 };
