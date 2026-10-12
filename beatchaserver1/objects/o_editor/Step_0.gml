@@ -2,6 +2,14 @@ var _mx = device_mouse_x_to_gui(0);
 var _my = device_mouse_y_to_gui(0);
 var _pressed = mouse_check_button_pressed(mb_left);
 
+// unsaved changes (the * after the level's name) - only checked every few frames, it means
+// turning the whole level into JSON
+if (current_time - dirty_time > 250)
+{
+    dirty      = level_is_dirty();
+    dirty_time = current_time;
+}
+
 // --- renaming a group: while typing, nothing else reacts (so W/S don't scroll, ESC doesn't leave) ---
 if (rename_group >= 0)
 {
@@ -10,6 +18,57 @@ if (rename_group >= 0)
     if (string_length(keyboard_string) > EDITOR_GROUP_NAME_MAX) keyboard_string = string_copy(keyboard_string, 1, EDITOR_GROUP_NAME_MAX);
     if (keyboard_check_pressed(vk_enter) || _pressed) rename_commit(); // clicking anywhere also confirms
     if (keyboard_check_pressed(vk_escape)) rename_group = -1;          // cancel, keep the old name
+    exit;
+}
+
+// --- the LEVELS popup: while it's open, nothing else reacts ---
+if (lv_open)
+{
+    hover_cx = -1;
+    hover_cy = -1;
+
+    // renaming a level: typing goes through keyboard_string, ENTER / a click confirms, ESC cancels
+    if (lv_rename != "")
+    {
+        if (string_length(keyboard_string) > EDITOR_LEVEL_NAME_MAX) keyboard_string = string_copy(keyboard_string, 1, EDITOR_LEVEL_NAME_MAX);
+        if (keyboard_check_pressed(vk_escape)) lv_rename = "";
+        else if (keyboard_check_pressed(vk_enter) || _pressed) levels_rename_commit();
+        exit;
+    }
+
+    if (keyboard_check_pressed(vk_escape) || (_pressed && rect_hit(_mx, _my, btn_close))) { lv_open = false; exit; }
+
+    var _count = array_length(lv_names);
+    if (point_in_rectangle(_mx, _my, list_box.x, lv_list_y, list_box.x + list_box.w, lv_list_y + lv_rows * lv_row_h))
+    {
+        lv_scroll = clamp(lv_scroll + mouse_wheel_down() - mouse_wheel_up(), 0, max(0, _count - lv_rows));
+    }
+
+    if (_pressed)
+    {
+        if (rect_hit(_mx, _my, btn_new_level)) { levels_pick("<new>"); exit; }
+
+        var _row = floor((_my - lv_list_y) / lv_row_h);
+        if (_mx >= list_box.x && _mx < list_box.x + list_box.w && _row >= 0 && _row < min(lv_rows, _count - lv_scroll))
+        {
+            var _name = lv_names[lv_scroll + _row];
+            var _ry   = lv_list_y + _row * lv_row_h;
+            if (rect_hit(_mx, _my, levels_delete_rect(_name, _ry)))
+            {
+                levels_delete(_name);
+            }
+            else if (rect_hit(_mx, _my, levels_rename_rect(_name, _ry)))
+            {
+                lv_rename       = _name;
+                keyboard_string = _name;
+                lv_confirm      = "";
+            }
+            else
+            {
+                levels_pick(_name); // anywhere else on the row opens it
+            }
+        }
+    }
     exit;
 }
 
@@ -22,8 +81,9 @@ if (keyboard_check_pressed(ord("P")) || (_pressed && circle_hit(_mx, _my, btn_pl
     if (start_playtest()) exit;
 }
 
-// --- SAVE / IMPORT / EXPORT ---
+// --- SAVE / LEVELS / IMPORT / EXPORT ---
 if (_pressed && rect_hit(_mx, _my, btn_save))   save_level();
+if (_pressed && rect_hit(_mx, _my, btn_levels)) { levels_open(); exit; }
 if (_pressed && rect_hit(_mx, _my, btn_import)) { import_level(); exit; } // the level may have changed size under the mouse
 if (_pressed && rect_hit(_mx, _my, btn_export)) export_level();
 

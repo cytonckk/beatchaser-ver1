@@ -304,9 +304,14 @@ function ease_out_elastic(t)
 #macro EDITOR_START_TILE_COL PLAYER_COL_DOWN
 #macro EDITOR_MESSAGE_MS     2000     // how long a panel message (like "place a START tile") stays up
 
-// --- level editor saving (SAVE / EXPORT / IMPORT, see o_editor and the end of scr_level.gml) ---
-// SAVE writes the level to EDITOR_SAVE_FILE in the game's save folder, and the editor loads it from
-// there when the game starts. EXPORT / IMPORT write / read a level file anywhere, picked in a file dialog
-#macro EDITOR_SAVE_FILE    "editor_level.json"
+// --- level editor saving (SAVE / LEVELS / EXPORT / IMPORT, see o_editor and the end of scr_level.gml) ---
+// SAVE writes the level to EDITOR_LEVELS_DIR/<its name>.json in the game's save folder, LEVELS lists
+// everything saved there, and the editor reopens the last one when the game starts.
+// EXPORT / IMPORT write / read a level file anywhere, picked in a file dialog
+#macro EDITOR_LEVELS_DIR     "levels/"
+#macro EDITOR_SETTINGS_FILE  "editor.ini"      // remembers the last level opened
+#macro EDITOR_OLD_SAVE_FILE  "editor_level.json" // where SAVE used to write - moved into the list as a level on startup
+#macro EDITOR_LEVEL_NAME_MAX 20
+#macro EDITOR_LIST_CONFIRM_MS 3000             // how long "SURE?" (delete) / "click again" (unsaved changes) waits
 #macro EDITOR_SAVE_VERSION 1
 #macro EDITOR_FILE_FILTER  "Beatchaser level|*.json"

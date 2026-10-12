@@ -104,18 +104,12 @@ if (hover_cx >= 0)
     draw_rectangle(_hx, _hy, _hx + _size - 1, _hy + _size - 1, true);
 }
 
-// message at the bottom of the map (e.g. PLAY with no START tile)
-if (message != "" && current_time - message_time < EDITOR_MESSAGE_MS)
-{
-    var _msg_w = string_width(message) * EDITOR_UI_TEXT_SCALE;
-    var _msg_y = map_view_h - 14;
-    var _msg_x = max(map_x, ui_side);
-    draw_set_color(EDITOR_UI_BG);
-    draw_rectangle(_msg_x + 4, _msg_y - 2, _msg_x + 8 + _msg_w, _msg_y + 8, false);
-    draw_set_color(EDITOR_UI_FG);
-    draw_rectangle(_msg_x + 4, _msg_y - 2, _msg_x + 8 + _msg_w, _msg_y + 8, true);
-    ui_text(_msg_x + 6, _msg_y, message);
-}
+// --- top middle: the level's name, * while it has unsaved changes ---
+var _title   = global.editor_level_name + (dirty ? " *" : "");
+var _title_w = string_width(_title) * EDITOR_UI_TEXT_SCALE;
+draw_set_color(EDITOR_UI_BG);
+draw_rectangle(_gui_w / 2 - _title_w / 2 - 4, 1, _gui_w / 2 + _title_w / 2 + 3, 11, false);
+ui_text_center(_gui_w / 2, 6, _title);
 
 // --- left: BACK and PLAY ---
 // the side panels sit over the map, so dim the map under them a little
@@ -137,6 +131,7 @@ draw_triangle(btn_play[0] - 4, btn_play[1] - 6, btn_play[0] - 4, btn_play[1] + 6
 ui_text_center(btn_play[0], btn_play[1] + btn_play[2] + 6, "PLAY", 1, ui_icon_color(_can_play));
 
 draw_ui_button(btn_save,   "SAVE");
+draw_ui_button(btn_levels, "LEVELS");
 draw_ui_button(btn_import, "IMPORT");
 draw_ui_button(btn_export, "EXPORT");
 
@@ -403,6 +398,94 @@ else
     draw_ui_button(btn_reset, "RESET", false, 1, _enabled);
     ui_text_center(btn_reset.x + btn_reset.w + 22, btn_reset.y + btn_reset.h / 2, color_to_hex(_sel), 1, _enabled ? EDITOR_UI_MID : EDITOR_UI_DIM, 40);
 }
+
+// --- the LEVELS popup, over everything ---
+if (lv_open)
+{
+    draw_set_alpha(0.7);
+    draw_set_color(EDITOR_UI_BG);
+    draw_rectangle(0, 0, _gui_w, _gui_h, false);
+    draw_set_alpha(1);
+
+    var _bx2 = list_box.x + list_box.w - 1;
+    var _by2 = list_box.y + list_box.h - 1;
+    draw_set_color(EDITOR_UI_BG);
+    draw_roundrect_ext(list_box.x, list_box.y, _bx2, _by2, 6, 6, false);
+    draw_set_color(EDITOR_UI_FG);
+    draw_roundrect_ext(list_box.x, list_box.y, _bx2, _by2, 6, 6, true);
+    ui_text_center(list_box.x + list_box.w / 2, list_box.y + 9, "SAVED LEVELS");
+
+    var _count = array_length(lv_names);
+    var _shown = min(lv_rows, _count - lv_scroll);
+    if (_count == 0) ui_text_center(list_box.x + list_box.w / 2, lv_list_y + 20, "nothing saved yet - SAVE adds this level", 1, EDITOR_UI_MID, list_box.w - 16);
+
+    for (var i = 0; i < _shown; i++)
+    {
+        var _name    = lv_names[lv_scroll + i];
+        var _ry      = lv_list_y + i * lv_row_h;
+        var _del     = levels_delete_rect(_name, _ry);
+        var _ren     = levels_rename_rect(_name, _ry);
+        var _current = (_name == global.editor_level_name);
+        var _hover   = (lv_rename == "" && point_in_rectangle(_mx, _my, list_box.x + 4, _ry, _bx2 - 4, _ry + lv_row_h - 1));
+
+        // the open level is solid white, the hovered one dark grey
+        if (_current || _hover)
+        {
+            draw_set_color(_current ? EDITOR_UI_FG : make_color_rgb(40, 40, 40));
+            draw_rectangle(list_box.x + 4, _ry, _bx2 - 4, _ry + lv_row_h - 1, false);
+        }
+
+        var _tx     = list_box.x + 8;
+        var _name_w = _ren.x - 4 - _tx;
+        if (_name == lv_rename)
+        {
+            var _caret = ((current_time div 500) mod 2 == 0) ? "|" : "";
+            draw_set_color(EDITOR_UI_BG);
+            draw_rectangle(_tx - 2, _ry, _bx2 - 4, _ry + lv_row_h - 1, false);
+            draw_set_color(EDITOR_UI_FG);
+            draw_rectangle(_tx - 2, _ry, _bx2 - 4, _ry + lv_row_h - 1, true);
+            ui_text(_tx, _ry + 2, keyboard_string + _caret);
+            continue;
+        }
+
+        var _label = _name;
+        if (string_width(_label) * EDITOR_UI_TEXT_SCALE > _name_w)
+        {
+            while (string_length(_label) > 1 && string_width(_label + "..") * EDITOR_UI_TEXT_SCALE > _name_w) _label = string_copy(_label, 1, string_length(_label) - 1);
+            _label += "..";
+        }
+        if (lv_confirm == _name && lv_confirm_kind == "discard") _label = "click again to open";
+        draw_set_color(_current ? EDITOR_UI_BG : EDITOR_UI_FG);
+        ui_text(_tx, _ry + 2, _label);
+
+        var _sure = (lv_confirm == _name && lv_confirm_kind == "delete");
+        draw_ui_button(_ren, "RENAME");
+        draw_ui_button(_del, _sure ? "SURE?" : "X", _sure);
+    }
+
+    // scroll hints if there are levels above / below
+    draw_set_color(EDITOR_UI_MID);
+    if (lv_scroll > 0)               ui_text(_bx2 - 8, lv_list_y - 8, "^");
+    if (lv_scroll + _shown < _count) ui_text(_bx2 - 8, lv_list_y + lv_rows * lv_row_h, "v");
+
+    var _new_sure = (lv_confirm == "<new>" && lv_confirm_kind == "discard");
+    draw_ui_button(btn_new_level, _new_sure ? "CLICK AGAIN" : "NEW LEVEL", _new_sure);
+    draw_ui_button(btn_close, "CLOSE");
+}
+
+// message at the bottom of the map (e.g. PLAY with no START tile), or under the LEVELS popup
+if (message != "" && current_time - message_time < EDITOR_MESSAGE_MS)
+{
+    var _msg_w = string_width(message) * EDITOR_UI_TEXT_SCALE;
+    var _msg_y = lv_open ? list_box.y + list_box.h + 6 : map_view_h - 14;
+    var _msg_x = lv_open ? list_box.x - 4 : max(map_x, ui_side);
+    draw_set_color(EDITOR_UI_BG);
+    draw_rectangle(_msg_x + 4, _msg_y - 2, _msg_x + 8 + _msg_w, _msg_y + 8, false);
+    draw_set_color(EDITOR_UI_FG);
+    draw_rectangle(_msg_x + 4, _msg_y - 2, _msg_x + 8 + _msg_w, _msg_y + 8, true);
+    ui_text(_msg_x + 6, _msg_y, message);
+}
+
 
 draw_set_alpha(1);
 draw_set_color(c_white);

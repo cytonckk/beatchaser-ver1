@@ -253,3 +253,106 @@ function level_load_file(_path)
     file_text_close(_file);
     return level_from_json(_json);
 }
+
+// replaces the current level with an empty, default-sized one (brush colours back to the defaults)
+function level_new()
+{
+    var _cols = EDITOR_MAP_COLUMNS;
+    var _rows = EDITOR_MAP_ROWS;
+    global.editor_cols = _cols;
+    global.editor_rows = _rows;
+
+    // one array per column for each per-cell layer, all empty (-1):
+    //   editor_map         - wall tile index (see o_editor)
+    //   editor_interact    - conveyor direction (0 right, 1 up, 2 left, 3 down)
+    //   editor_deco        - index into EDITOR_DECO_TILES
+    //   editor_cell_colors - each piece's own colour set
+    //   editor_cell_group  - index into editor_groups if the piece is in a group. a grouped piece
+    //                        uses its group's colours instead of its own
+    var _layers = ["editor_map", "editor_interact", "editor_deco", "editor_cell_colors", "editor_cell_group"];
+    for (var i = 0; i < array_length(_layers); i++)
+    {
+        var _layer = array_create(_cols);
+        for (var _cx = 0; _cx < _cols; _cx++) _layer[_cx] = array_create(_rows, -1);
+        variable_global_set(_layers[i], _layer);
+    }
+
+    global.editor_groups = [];                     // one { name, colors } struct per group
+    global.editor_start  = -1;                     // [cx, cy] of the START tile, or -1
+    global.editor_colors = level_default_colors(); // the brush: what new pieces start with
+}
+
+// --- the saved levels list (LEVELS in the editor) ---
+// each level is saved as EDITOR_LEVELS_DIR + its name + ".json" in the save folder. the name of
+// the last one opened or saved is kept in EDITOR_SETTINGS_FILE so the editor reopens it next time
+
+function level_path(_name)
+{
+    return EDITOR_LEVELS_DIR + _name + ".json";
+}
+
+// the saved levels' names, A to Z
+function level_list()
+{
+    var _names = [];
+    var _file  = file_find_first(EDITOR_LEVELS_DIR + "*.json", fa_none);
+    while (_file != "")
+    {
+        array_push(_names, filename_change_ext(_file, ""));
+        _file = file_find_next();
+    }
+    file_find_close();
+    array_sort(_names, true);
+    return _names;
+}
+
+// _text with the characters file names can't have taken out, trimmed and cut to EDITOR_LEVEL_NAME_MAX
+function level_clean_name(_text)
+{
+    var _bad = "/\\:*?\"<>|.";
+    for (var i = 1; i <= string_length(_bad); i++) _text = string_replace_all(_text, string_char_at(_bad, i), "");
+    return string_copy(string_trim(_text), 1, EDITOR_LEVEL_NAME_MAX);
+}
+
+// "Level N" with the lowest N that isn't saved yet
+function level_free_name()
+{
+    var _n = 1;
+    while (file_exists(level_path("Level " + string(_n)))) _n++;
+    return "Level " + string(_n);
+}
+
+// saves the current level as _name. returns true if it worked
+function level_save_named(_name)
+{
+    if (!directory_exists(EDITOR_LEVELS_DIR)) directory_create(EDITOR_LEVELS_DIR);
+    if (!level_save_file(level_path(_name))) return false;
+    level_set_last(_name);
+    return true;
+}
+
+// renames saved level _old to _new. returns "" on success, otherwise what went wrong
+function level_rename_saved(_old, _new)
+{
+    if (_new == "") return "the name can't be empty";
+    if (_new == _old) return "";
+    if (file_exists(level_path(_new))) return "there's already a level called " + _new;
+    if (!file_rename(level_path(_old), level_path(_new))) return "couldn't rename it";
+    if (level_get_last() == _old) level_set_last(_new);
+    return "";
+}
+
+function level_get_last()
+{
+    ini_open(EDITOR_SETTINGS_FILE);
+    var _name = ini_read_string("editor", "last_level", "");
+    ini_close();
+    return _name;
+}
+
+function level_set_last(_name)
+{
+    ini_open(EDITOR_SETTINGS_FILE);
+    ini_write_string("editor", "last_level", _name);
+    ini_close();
+}

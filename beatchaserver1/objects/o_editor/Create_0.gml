@@ -8,8 +8,10 @@
 // in EDIT mode the colour picker takes the palette's place (click a swatch, drag its R/G/B
 // sliders - the tiles are recoloured by sh_tile_recolor).
 // ESC (or BACK) goes back to the menu. PLAY (or P) plays the level in rm_playtest from the START
-// tile (INTERACT tab), ESC there comes back. under PLAY: SAVE (the level is loaded back from there
-// when the game next starts), IMPORT and EXPORT (a level file anywhere, through a file dialog).
+// tile (INTERACT tab), ESC there comes back. under PLAY: SAVE (as the level's name, shown top
+// middle), LEVELS (the saved levels: click one to open it, RENAME / X (twice) on its row to rename /
+// delete it, NEW LEVEL for an empty one; the last one is reopened when the game next starts),
+// IMPORT and EXPORT (a level file anywhere, through a file dialog).
 //
 // a cell holds one piece - a wall, an interactable (conveyor belt or the START tile) or a decoration - or nothing.
 // placing a piece replaces whatever was there.
@@ -40,55 +42,29 @@ display_set_gui_size(camera_get_view_width(view_camera[0]), camera_get_view_heig
 // for walls that index is the auto-tiled piece, so the row says which wall style it is
 sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
 
-// the level's size in cells, border included. starts at EDITOR_MAP_COLUMNS x EDITOR_MAP_ROWS (the
-// same as rm_game), the W / H arrows in the right panel resize it (see resize_level)
-// first time in the editor this session: pick up the last SAVE, if there is one (if it can't be
-// read, the editor just starts empty)
-if (!variable_global_exists("editor_cols") && file_exists(EDITOR_SAVE_FILE))
-{
-    level_load_file(EDITOR_SAVE_FILE);
-}
-
+// the level being edited lives in globals (global.editor_map etc, see level_new in scr_level.gml) so
+// it survives going to the playtest and back. the first time in the editor this session it reopens
+// the last level saved / opened (see the LEVELS list), or starts a new one
 if (!variable_global_exists("editor_cols"))
 {
-    global.editor_cols = EDITOR_MAP_COLUMNS;
-    global.editor_rows = EDITOR_MAP_ROWS;
-}
-
-// the map lives in a global so it survives leaving the editor and coming back (for this session only)
-if (!variable_global_exists("editor_map"))
-{
-    global.editor_map = array_create(global.editor_cols);
-    for (var _cx = 0; _cx < global.editor_cols; _cx++)
+    // SAVE used to write a single file - turn it into a level in the list
+    if (file_exists(EDITOR_OLD_SAVE_FILE) && !file_exists(level_path("Level 1")))
     {
-        global.editor_map[_cx] = array_create(global.editor_rows, -1);
+        if (!directory_exists(EDITOR_LEVELS_DIR)) directory_create(EDITOR_LEVELS_DIR);
+        if (file_rename(EDITOR_OLD_SAVE_FILE, level_path("Level 1")) && level_get_last() == "") level_set_last("Level 1");
     }
-}
 
-// interactables layer: conveyor direction (0 right, 1 up, 2 left, 3 down) per cell, or -1
-if (!variable_global_exists("editor_interact"))
-{
-    global.editor_interact = array_create(global.editor_cols);
-    for (var _cx = 0; _cx < global.editor_cols; _cx++)
+    var _last = level_get_last();
+    if (_last != "" && level_load_file(level_path(_last)) == "")
     {
-        global.editor_interact[_cx] = array_create(global.editor_rows, -1);
+        global.editor_level_name = _last;
     }
-}
-
-// decorations layer: index into EDITOR_DECO_TILES per cell, or -1
-if (!variable_global_exists("editor_deco"))
-{
-    global.editor_deco = array_create(global.editor_cols);
-    for (var _cx = 0; _cx < global.editor_cols; _cx++)
+    else
     {
-        global.editor_deco[_cx] = array_create(global.editor_rows, -1);
+        level_new();
+        global.editor_level_name = level_free_name();
     }
-}
-
-// the START tile: [cx, cy] of the one cell the player spawns on in the playtest, or -1 if not placed
-if (!variable_global_exists("editor_start"))
-{
-    global.editor_start = -1;
+    global.editor_saved_json = level_to_json(); // what's on disk, to spot unsaved changes
 }
 
 interact_columns = sprite_get_width(EDITOR_INTERACT_TILESET) div EDITOR_TILE_SIZE;
@@ -166,27 +142,8 @@ palette_pick = function(_i)
 };
 
 // colours are colour sets: one [outline, base 1, base 2, base 3] per beat (see scr_level.gml).
-// all of this is kept for the session like the map:
-//   editor_colors      - the brush: what newly placed walls start with (edited in PLACE mode)
-//   editor_cell_colors - each wall's own colours, or -1 for empty cells
-//   editor_cell_group  - index into editor_groups if the wall is in a group, else -1. a grouped
-//                        wall uses its group's colours instead of its own
-//   editor_groups      - one { name, colors } struct per group
-if (!variable_global_exists("editor_colors"))
-{
-    global.editor_colors = level_default_colors();
-}
-if (!variable_global_exists("editor_cell_colors"))
-{
-    global.editor_cell_colors = array_create(global.editor_cols);
-    global.editor_cell_group  = array_create(global.editor_cols);
-    for (var _cx = 0; _cx < global.editor_cols; _cx++)
-    {
-        global.editor_cell_colors[_cx] = array_create(global.editor_rows, -1);
-        global.editor_cell_group[_cx]  = array_create(global.editor_rows, -1);
-    }
-    global.editor_groups = [];
-}
+// global.editor_colors is the brush, global.editor_cell_colors each piece's own, and grouped pieces
+// use their group's (global.editor_groups) instead
 
 // PLACE or SELECT (see the top of this file)
 mode = EDITOR_MODE_PLACE;
@@ -226,10 +183,28 @@ map_view_h    = tab_y; // how much of the map shows at once
 btn_back      = [ui_side div 2, 16, 11];
 btn_play      = [ui_side div 2, 46, 13];
 
-// under them: SAVE / IMPORT / EXPORT
-btn_save      = { x : 4, y : 76,  w : ui_side - 12, h : 16 };
-btn_import    = { x : 4, y : 96,  w : ui_side - 12, h : 16 };
-btn_export    = { x : 4, y : 116, w : ui_side - 12, h : 16 };
+// under them: SAVE / LEVELS / IMPORT / EXPORT
+btn_save      = { x : 4, y : 72,  w : ui_side - 12, h : 16 };
+btn_levels    = { x : 4, y : 91,  w : ui_side - 12, h : 16 };
+btn_import    = { x : 4, y : 110, w : ui_side - 12, h : 16 };
+btn_export    = { x : 4, y : 129, w : ui_side - 12, h : 16 };
+
+// the LEVELS popup: a box in the middle of the screen listing the saved levels, NEW LEVEL and CLOSE under it
+list_box      = { x : (_gui_w - 200) div 2, y : 14, w : 200, h : 172 };
+lv_row_h      = 12;
+lv_list_y     = list_box.y + 18;
+lv_rows       = 10;
+btn_new_level = { x : list_box.x + 8,                  y : list_box.y + list_box.h - 22, w : 88, h : 16 };
+btn_close     = { x : list_box.x + list_box.w - 96,    y : list_box.y + list_box.h - 22, w : 88, h : 16 };
+lv_open       = false; // the popup is showing
+lv_names      = [];    // the saved levels, refreshed whenever it opens
+lv_scroll     = 0;
+lv_confirm    = "";    // row (level name, or "<new>") waiting for a second click: delete it / discard unsaved changes
+lv_confirm_kind = "";  // "delete" or "discard"
+lv_confirm_time = 0;
+lv_rename     = "";    // level being renamed, or ""
+dirty         = false; // unsaved changes, see the top of the Step event
+dirty_time    = 0;
 
 // bottom-left: BUILD / EDIT ({ x, y, w, h })
 mode_buttons  = [];
@@ -747,36 +722,23 @@ start_playtest = function()
     return true;
 };
 
-// --- SAVE / IMPORT / EXPORT (see the end of scr_level.gml) ---
+// --- SAVE / LEVELS / IMPORT / EXPORT (see the end of scr_level.gml) ---
 show_message_text = function(_text)
 {
     message      = _text;
     message_time = current_time;
 };
 
-// SAVE: to EDITOR_SAVE_FILE in the save folder, which the editor loads when the game starts
-save_level = function()
+// true if the level has changed since it was last saved / opened
+level_is_dirty = function()
 {
-    show_message_text(level_save_file(EDITOR_SAVE_FILE) ? "Saved" : "Couldn't save the level");
+    return level_to_json() != global.editor_saved_json;
 };
 
-// EXPORT: a level file wherever the player picks
-export_level = function()
+// the level was just swapped for another one (opened, imported or new): start the selection,
+// group list and scrolling over
+level_swapped = function()
 {
-    var _path = get_save_filename(EDITOR_FILE_FILTER, "level.json");
-    if (_path == "") return; // cancelled
-    show_message_text(level_save_file(_path) ? "Exported to " + filename_name(_path) : "Couldn't write " + filename_name(_path));
-};
-
-// IMPORT: replaces the level with a level file the player picks (left alone if it can't be read)
-import_level = function()
-{
-    var _path = get_open_filename(EDITOR_FILE_FILTER, "");
-    if (_path == "") return; // cancelled
-    var _error = level_load_file(_path);
-    if (_error != "") { show_message_text("Couldn't import: " + _error); return; }
-
-    // a different level: start the selection, group list and scrolling over
     sel = array_create(global.editor_cols);
     for (var _cx = 0; _cx < global.editor_cols; _cx++) sel[_cx] = array_create(global.editor_rows, false);
     sel_count    = 0;
@@ -786,8 +748,135 @@ import_level = function()
     list_scroll  = 0;
     scroll_x     = 0;
     scroll_y     = 0;
+    dirty_time   = 0; // re-check the * straight away
     update_map_layout();
-    show_message_text("Imported " + filename_name(_path));
+};
+
+// SAVE: as the level's name in the saved levels list
+save_level = function()
+{
+    var _json = level_to_json();
+    if (!level_save_named(global.editor_level_name)) { show_message_text("Couldn't save the level"); return; }
+    global.editor_saved_json = _json;
+    dirty = false;
+    show_message_text("Saved " + global.editor_level_name);
+};
+
+// EXPORT: a level file wherever the player picks
+export_level = function()
+{
+    var _path = get_save_filename(EDITOR_FILE_FILTER, global.editor_level_name + ".json");
+    if (_path == "") return; // cancelled
+    show_message_text(level_save_file(_path) ? "Exported to " + filename_name(_path) : "Couldn't write " + filename_name(_path));
+};
+
+// IMPORT: replaces the level with a level file the player picks (left alone if it can't be read).
+// it's named after the file, and isn't in the saved list until it's SAVEd
+import_level = function()
+{
+    var _path = get_open_filename(EDITOR_FILE_FILTER, "");
+    if (_path == "") return; // cancelled
+    var _error = level_load_file(_path);
+    if (_error != "") { show_message_text("Couldn't import: " + _error); return; }
+
+    var _name = level_clean_name(filename_change_ext(filename_name(_path), ""));
+    global.editor_level_name = (_name == "") ? level_free_name() : _name;
+    global.editor_saved_json = ""; // not saved yet
+    level_swapped();
+    show_message_text("Imported " + filename_name(_path) + " - SAVE to add it to LEVELS");
+};
+
+// --- the LEVELS popup ---
+levels_open = function()
+{
+    lv_open    = true;
+    lv_names   = level_list();
+    lv_scroll  = 0;
+    lv_confirm = "";
+    lv_rename  = "";
+    box_dragging    = false;
+    dragging_slider = -1;
+};
+
+// opens saved level _name (or a new empty level if _name is "<new>"). with unsaved changes it only
+// asks the first time: a second click on the same row within EDITOR_LIST_CONFIRM_MS goes ahead
+levels_pick = function(_name)
+{
+    var _confirmed = (lv_confirm == _name && lv_confirm_kind == "discard" && current_time - lv_confirm_time < EDITOR_LIST_CONFIRM_MS);
+    if (!_confirmed && level_is_dirty())
+    {
+        lv_confirm      = _name;
+        lv_confirm_kind = "discard";
+        lv_confirm_time = current_time;
+        show_message_text("Unsaved changes - click again to lose them");
+        return;
+    }
+    lv_confirm = "";
+
+    if (_name == "<new>")
+    {
+        level_new();
+        global.editor_level_name = level_free_name();
+        global.editor_saved_json = level_to_json();
+        show_message_text("New level: " + global.editor_level_name);
+    }
+    else
+    {
+        var _error = level_load_file(level_path(_name));
+        if (_error != "") { show_message_text("Couldn't open " + _name + ": " + _error); return; }
+        global.editor_level_name = _name;
+        global.editor_saved_json = level_to_json();
+        level_set_last(_name);
+        show_message_text("Opened " + _name);
+    }
+    level_swapped();
+    lv_open = false;
+};
+
+// the row's delete button: the first click turns it into "SURE?", the second deletes the file.
+// the level stays open in the editor if it's the current one, it's just not saved any more
+levels_delete = function(_name)
+{
+    if (!(lv_confirm == _name && lv_confirm_kind == "delete" && current_time - lv_confirm_time < EDITOR_LIST_CONFIRM_MS))
+    {
+        lv_confirm      = _name;
+        lv_confirm_kind = "delete";
+        lv_confirm_time = current_time;
+        return;
+    }
+    lv_confirm = "";
+    file_delete(level_path(_name));
+    if (_name == global.editor_level_name) { global.editor_saved_json = ""; dirty_time = 0; }
+    if (level_get_last() == _name) level_set_last("");
+    lv_names  = level_list();
+    lv_scroll = clamp(lv_scroll, 0, max(0, array_length(lv_names) - lv_rows));
+    show_message_text("Deleted " + _name);
+};
+
+// finishes renaming lv_rename to what's been typed (keyboard_string)
+levels_rename_commit = function()
+{
+    if (lv_rename == "") return;
+    var _old   = lv_rename;
+    var _new   = level_clean_name(keyboard_string);
+    lv_rename  = "";
+    var _error = level_rename_saved(_old, _new);
+    if (_error != "") { show_message_text("Couldn't rename: " + _error); return; }
+    if (global.editor_level_name == _old) global.editor_level_name = _new;
+    lv_names = level_list();
+};
+
+// a list row's buttons, for the row at _y: X (delete - wider while it says "SURE?"), and RENAME left of it
+levels_delete_rect = function(_name, _y)
+{
+    var _w = (lv_confirm == _name && lv_confirm_kind == "delete") ? 28 : 12;
+    return { x : list_box.x + list_box.w - 6 - _w, y : _y + 1, w : _w, h : lv_row_h - 2 };
+};
+
+levels_rename_rect = function(_name, _y)
+{
+    var _del = levels_delete_rect(_name, _y);
+    return { x : _del.x - 34, y : _y + 1, w : 30, h : lv_row_h - 2 };
 };
 
 is_conveyor_at = function(_cx, _cy)
