@@ -97,16 +97,11 @@ if (box_dragging)
     draw_rectangle(_x1, _y1, _x2, _y2, true);
 }
 
-// hovered cell (with a cross through it in DELETE mode)
+// hovered cell
 if (hover_cx >= 0)
 {
     draw_set_color(EDITOR_UI_FG);
     draw_rectangle(_hx, _hy, _hx + _size - 1, _hy + _size - 1, true);
-    if (mode == EDITOR_MODE_DELETE)
-    {
-        draw_line(_hx + 3, _hy + 3, _hx + _size - 4, _hy + _size - 4);
-        draw_line(_hx + _size - 4, _hy + 3, _hx + 3, _hy + _size - 4);
-    }
 }
 
 // message at the bottom of the map (e.g. PLAY with no START tile)
@@ -140,6 +135,10 @@ draw_round_button(btn_play, _can_play);
 draw_set_color(ui_icon_color(_can_play));
 draw_triangle(btn_play[0] - 4, btn_play[1] - 6, btn_play[0] - 4, btn_play[1] + 6, btn_play[0] + 6, btn_play[1], false);
 ui_text_center(btn_play[0], btn_play[1] + btn_play[2] + 6, "PLAY", 1, ui_icon_color(_can_play));
+
+draw_ui_button(btn_save,   "SAVE");
+draw_ui_button(btn_import, "IMPORT");
+draw_ui_button(btn_export, "EXPORT");
 
 // --- right: the edit panel (EDIT mode) ---
 if (mode == EDITOR_MODE_SELECT)
@@ -230,7 +229,7 @@ var _draw_arrow = function(_b, _dir)
     draw_triangle(_tip, _cy, _bak, _cy - _r, _bak, _cy + _r, false);
 };
 
-// --- right: level size (BUILD / DELETE mode) ---
+// --- right: level size (BUILD mode) ---
 if (mode != EDITOR_MODE_SELECT)
 {
     ui_text_center(panel_x + panel_w / 2, size_y + 3, "LEVEL SIZE", 1, EDITOR_UI_MID, panel_w);
@@ -261,7 +260,6 @@ draw_set_color(EDITOR_UI_FG);
 draw_line(0, bar_top, _gui_w, bar_top);
 draw_set_color(EDITOR_UI_DIM);
 draw_line(ui_side - 4, bar_top + 5, ui_side - 4, _gui_h - 3);
-draw_line(panel_x - 4, bar_top + 5, panel_x - 4, _gui_h - 3);
 
 // palette tabs, sitting on top of the bar (BUILD mode only). the open one is white and joins the bar
 if (mode == EDITOR_MODE_PLACE && !colors_open())
@@ -291,15 +289,7 @@ for (var i = 0; i < array_length(mode_buttons); i++)
     draw_ui_button(_b, _mode_names[_b.mode], mode == _b.mode, 1.5);
 }
 
-// ROTATE / COLOR
-draw_ui_button(btn_rotate, "ROTATE", false, 1.25, mode != EDITOR_MODE_DELETE);
-draw_ui_button(btn_color, "COLOR", colors_open(), 1.25, mode == EDITOR_MODE_PLACE);
-
-if (mode == EDITOR_MODE_DELETE)
-{
-    ui_text_center((area_left + area_right) / 2, slots_y + 29, "Click or drag on the map to delete", 1.25, EDITOR_UI_MID, area_right - area_left);
-}
-else if (!colors_open())
+if (!colors_open())
 {
     // --- the open tab's palette, one page at a time, in the brush colours, the picked one outlined ---
     var _items = palette_items();

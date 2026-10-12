@@ -22,7 +22,12 @@ if (keyboard_check_pressed(ord("P")) || (_pressed && circle_hit(_mx, _my, btn_pl
     if (start_playtest()) exit;
 }
 
-// --- switch mode (Z cycles, or the BUILD / EDIT / DELETE buttons) ---
+// --- SAVE / IMPORT / EXPORT ---
+if (_pressed && rect_hit(_mx, _my, btn_save))   save_level();
+if (_pressed && rect_hit(_mx, _my, btn_import)) { import_level(); exit; } // the level may have changed size under the mouse
+if (_pressed && rect_hit(_mx, _my, btn_export)) export_level();
+
+// --- switch mode (Z, or the BUILD / EDIT buttons) ---
 var _new_mode = mode;
 if (keyboard_check_pressed(ord("Z"))) _new_mode = (mode + 1) mod EDITOR_MODE_COUNT;
 for (var i = 0; i < array_length(mode_buttons); i++)
@@ -49,20 +54,17 @@ if (keyboard_check_pressed(ord("Q"))) tab = (tab + EDITOR_TAB_COUNT - 1) mod EDI
 if (keyboard_check_pressed(ord("E"))) tab = (tab + 1) mod EDITOR_TAB_COUNT;
 if (tab != _old_tab) palette_page = 0;
 
-// --- R or ROTATE: the conveyor brush in BUILD mode (switching back to conveyors if START was
+// --- R rotates: the conveyor brush in BUILD mode (switching back to conveyors if START was
 // picked), the selected conveyors in EDIT mode ---
-if (keyboard_check_pressed(ord("R")) || (_pressed && rect_hit(_mx, _my, btn_rotate)))
+if (keyboard_check_pressed(ord("R")))
 {
     if (mode == EDITOR_MODE_PLACE)
     {
         if (placing_start) placing_start = false;
         else               conveyor_dir  = rotate_dir(conveyor_dir);
     }
-    else if (mode == EDITOR_MODE_SELECT) rotate_selection();
+    else                           rotate_selection();
 }
-
-// --- COLOR (BUILD mode): swap the palette for the colour picker (EDIT mode always shows the picker) ---
-if (_pressed && mode == EDITOR_MODE_PLACE && rect_hit(_mx, _my, btn_color)) show_colors = !show_colors;
 
 // --- BEAT picker: ALL, or step through beats 1..4 with the arrows ---
 if (_pressed)
@@ -72,7 +74,7 @@ if (_pressed)
     if (rect_hit(_mx, _my, btn_beat_next)) edit_beat = (edit_beat + 1) mod BEATS_PER_MEASURE;
 }
 
-// --- level size (BUILD / DELETE mode): the W / H arrows, hold shift for 5 at a time ---
+// --- level size (BUILD mode): the W / H arrows, hold shift for 5 at a time ---
 if (_pressed && mode != EDITOR_MODE_SELECT)
 {
     var _step = keyboard_check(vk_shift) ? 5 : 1;
@@ -121,7 +123,7 @@ hover_cy = -1;
 var _cx = clamp(floor((_mx - map_x) / EDITOR_TILE_SIZE), 0, global.editor_cols - 1);
 var _cy = clamp(floor((_my + round(scroll_y)) / EDITOR_TILE_SIZE), 0, global.editor_rows - 1);
 // the map runs behind the side panels, but not under the buttons on them
-var _over_ui  = (_mx >= panel_x - 4) || (_mx < ui_side - 8 && _my < btn_play[1] + btn_play[2] + 12);
+var _over_ui  = (_mx >= panel_x - 4) || (_mx < ui_side - 4 && _my < btn_export.y + btn_export.h + 2);
 var _over_map = (_mx >= map_x && _mx < map_x + map_width && _my >= 0 && _my < min(map_view_h, map_height - round(scroll_y))
                  && !_over_ui && dragging_slider < 0);
 
@@ -150,10 +152,6 @@ if (mode == EDITOR_MODE_PLACE)
         }
         if (mouse_check_button(mb_right)) erase_cell(_cx, _cy);
     }
-}
-else if (mode == EDITOR_MODE_DELETE)
-{
-    if (hover_cx >= 0 && (mouse_check_button(mb_left) || mouse_check_button(mb_right))) erase_cell(_cx, _cy);
 }
 else
 {

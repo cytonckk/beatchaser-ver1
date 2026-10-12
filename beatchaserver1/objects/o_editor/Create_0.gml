@@ -1,24 +1,24 @@
 // --- level editor ---
 // laid out like Geometry Dash's editor: the map sits in the middle (black around it) and scrolls
 // (mouse wheel / W S / the arrow keys up and down; shift + wheel / A D / left right sideways, once
-// it's resized wider than the screen). the W / H arrows top right resize it (BUILD / DELETE mode). round BACK and PLAY buttons on its left, the edit panel (SELECT
-// mode) on its right with the BEAT picker (ALL, then < 1..4 >) under it. along the bottom: the
-// BUILD / EDIT / DELETE mode buttons (Z cycles), the palette in the middle with its WALLS /
-// INTERACT / DECO tabs on top (Q / E cycle, arrows page through it), and ROTATE / COLOR on the
-// right. COLOR swaps the palette for the colour picker (click a swatch, drag its R/G/B sliders -
-// the tiles are recoloured by sh_tile_recolor); EDIT mode always shows the picker there.
+// it's resized wider than the screen). the W / H arrows top right resize it (BUILD mode). round
+// BACK and PLAY buttons on its left, the edit panel (SELECT mode) on its right with the BEAT picker
+// (ALL, then < 1..4 >) under it. along the bottom: the BUILD / EDIT mode buttons (Z switches), then
+// the palette with its WALLS / INTERACT / DECO tabs on top (Q / E cycle, arrows page through it).
+// in EDIT mode the colour picker takes the palette's place (click a swatch, drag its R/G/B
+// sliders - the tiles are recoloured by sh_tile_recolor).
 // ESC (or BACK) goes back to the menu. PLAY (or P) plays the level in rm_playtest from the START
-// tile (INTERACT tab), ESC there comes back.
+// tile (INTERACT tab), ESC there comes back. under PLAY: SAVE (the level is loaded back from there
+// when the game next starts), IMPORT and EXPORT (a level file anywhere, through a file dialog).
 //
 // a cell holds one piece - a wall, an interactable (conveyor belt or the START tile) or a decoration - or nothing.
 // placing a piece replaces whatever was there.
 // every piece has its own outline/base 1/base 2/base 3 colours - one set for each of the 4 beats
-// of the measure, which the playtest swaps between on the beat. the BEAT buttons next to the
-// colour swatches pick which beat's colours the picker edits (and the map shows); ALL edits every
-// beat at once. three modes:
+// of the measure, which the playtest swaps between on the beat. the BEAT picker (right panel)
+// picks which beat's colours the picker edits (and the map shows); ALL edits every
+// beat at once. two modes:
 //   PLACE  (BUILD)  - left mouse paints whatever the open palette tab has picked, right mouse erases.
-//            new pieces get the picker's colours. R (or ROTATE) rotates the conveyor brush
-//   DELETE - left mouse erases.
+//            new pieces get the brush colours. R rotates the conveyor brush
 //   SELECT (EDIT) - (as below, for walls and conveyors alike). R rotates the selected conveyors
 //            left click / drag a box to select walls (shift adds to the selection), right click
 //            clears it. WASD moves the selected walls one cell (only if every one of them lands on
@@ -42,6 +42,13 @@ sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
 
 // the level's size in cells, border included. starts at EDITOR_MAP_COLUMNS x EDITOR_MAP_ROWS (the
 // same as rm_game), the W / H arrows in the right panel resize it (see resize_level)
+// first time in the editor this session: pick up the last SAVE, if there is one (if it can't be
+// read, the editor just starts empty)
+if (!variable_global_exists("editor_cols") && file_exists(EDITOR_SAVE_FILE))
+{
+    level_load_file(EDITOR_SAVE_FILE);
+}
+
 if (!variable_global_exists("editor_cols"))
 {
     global.editor_cols = EDITOR_MAP_COLUMNS;
@@ -181,7 +188,7 @@ if (!variable_global_exists("editor_cell_colors"))
     global.editor_groups = [];
 }
 
-// PLACE, SELECT or DELETE (see the top of this file)
+// PLACE or SELECT (see the top of this file)
 mode = EDITOR_MODE_PLACE;
 
 // selection (SELECT mode): sel[cx][cy] is true for selected walls. sel_primary is the wall whose
@@ -219,17 +226,22 @@ map_view_h    = tab_y; // how much of the map shows at once
 btn_back      = [ui_side div 2, 16, 11];
 btn_play      = [ui_side div 2, 46, 13];
 
-// bottom-left: BUILD / EDIT / DELETE ({ x, y, w, h })
+// under them: SAVE / IMPORT / EXPORT
+btn_save      = { x : 4, y : 76,  w : ui_side - 12, h : 16 };
+btn_import    = { x : 4, y : 96,  w : ui_side - 12, h : 16 };
+btn_export    = { x : 4, y : 116, w : ui_side - 12, h : 16 };
+
+// bottom-left: BUILD / EDIT ({ x, y, w, h })
 mode_buttons  = [];
-var _mode_order = [EDITOR_MODE_PLACE, EDITOR_MODE_SELECT, EDITOR_MODE_DELETE];
-for (var i = 0; i < 3; i++)
+var _mode_order = [EDITOR_MODE_PLACE, EDITOR_MODE_SELECT];
+for (var i = 0; i < array_length(_mode_order); i++)
 {
-    array_push(mode_buttons, { mode : _mode_order[i], x : 4, y : bar_top + 5 + i * 20, w : ui_side - 12, h : 18 });
+    array_push(mode_buttons, { mode : _mode_order[i], x : 4, y : bar_top + 5 + i * 30, w : ui_side - 12, h : 28 });
 }
 
 // bottom-centre: the palette, in pages of slot_columns x EDITOR_PALETTE_ROWS slots, with page arrows either side
 area_left     = ui_side + 12;           // palette / colour picker area, between the page arrows
-area_right    = _gui_w - ui_side - 12;
+area_right    = _gui_w - 16;          // runs to the right edge, past the panel above it
 slot_pitch    = 20;
 slot_size     = 18;
 slot_columns  = (area_right - area_left + 2) div slot_pitch;
@@ -241,13 +253,10 @@ palette_page  = 0;
 page_prev     = { x : ui_side,    y : slots_y + 16, w : 10, h : 24 };
 page_next     = { x : area_right + 2, y : slots_y + 16, w : 10, h : 24 };
 
-// bottom-right: ROTATE and COLOR
-panel_x       = _gui_w - ui_side + 8; // right panel / bottom-right column
+// the right panel, above the bottom bar
+panel_x       = _gui_w - ui_side + 8;
 panel_w       = _gui_w - 4 - panel_x;
 panel_right   = panel_x + panel_w;
-btn_rotate    = { x : panel_x, y : slots_y,      w : panel_w, h : 28 };
-btn_color     = { x : panel_x, y : slots_y + 30, w : panel_w, h : 28 };
-show_colors   = false; // COLOR (BUILD mode): the picker instead of the palette
 
 // colour picker, in the palette's place
 swatch_x        = area_left + 6;
@@ -270,7 +279,7 @@ btn_beat_all    = { x : panel_x,      y : beat_y, w : 18, h : 14 };
 btn_beat_prev   = { x : panel_x + 22, y : beat_y, w : 9,  h : 14 };
 btn_beat_next   = { x : panel_right - 9, y : beat_y, w : 9, h : 14 };
 
-// level size (BUILD / DELETE mode), at the top of the right panel: W < n > and H < n >
+// level size (BUILD mode), at the top of the right panel: W < n > and H < n >
 size_y          = 4;
 btn_cols_less   = { x : panel_x + 12,     y : size_y + 10, w : 9, h : 12 };
 btn_cols_more   = { x : panel_right - 9,  y : size_y + 10, w : 9, h : 12 };
@@ -405,10 +414,10 @@ picker_set = function(_slot, _color)
     }
 };
 
-// true while the bottom bar shows the colour picker: in BUILD mode with COLOR on, and always in EDIT mode
+// true while the bottom bar shows the colour picker instead of the palette (EDIT mode)
 colors_open = function()
 {
-    return (show_colors && mode == EDITOR_MODE_PLACE) || mode == EDITOR_MODE_SELECT;
+    return mode == EDITOR_MODE_SELECT;
 };
 
 // sets slot _slot of colour set _set to _color on the edited beat, or on every beat for ALL
@@ -736,6 +745,49 @@ start_playtest = function()
     room_set_height(rm_playtest, global.editor_rows * EDITOR_TILE_SIZE);
     room_goto(rm_playtest);
     return true;
+};
+
+// --- SAVE / IMPORT / EXPORT (see the end of scr_level.gml) ---
+show_message_text = function(_text)
+{
+    message      = _text;
+    message_time = current_time;
+};
+
+// SAVE: to EDITOR_SAVE_FILE in the save folder, which the editor loads when the game starts
+save_level = function()
+{
+    show_message_text(level_save_file(EDITOR_SAVE_FILE) ? "Saved" : "Couldn't save the level");
+};
+
+// EXPORT: a level file wherever the player picks
+export_level = function()
+{
+    var _path = get_save_filename(EDITOR_FILE_FILTER, "level.json");
+    if (_path == "") return; // cancelled
+    show_message_text(level_save_file(_path) ? "Exported to " + filename_name(_path) : "Couldn't write " + filename_name(_path));
+};
+
+// IMPORT: replaces the level with a level file the player picks (left alone if it can't be read)
+import_level = function()
+{
+    var _path = get_open_filename(EDITOR_FILE_FILTER, "");
+    if (_path == "") return; // cancelled
+    var _error = level_load_file(_path);
+    if (_error != "") { show_message_text("Couldn't import: " + _error); return; }
+
+    // a different level: start the selection, group list and scrolling over
+    sel = array_create(global.editor_cols);
+    for (var _cx = 0; _cx < global.editor_cols; _cx++) sel[_cx] = array_create(global.editor_rows, false);
+    sel_count    = 0;
+    sel_primary  = [-1, -1];
+    box_dragging = false;
+    rename_group = -1;
+    list_scroll  = 0;
+    scroll_x     = 0;
+    scroll_y     = 0;
+    update_map_layout();
+    show_message_text("Imported " + filename_name(_path));
 };
 
 is_conveyor_at = function(_cx, _cy)

@@ -159,3 +159,97 @@ function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0
     }
     shader_reset();
 }
+
+// --- saving / loading levels (SAVE, EXPORT and IMPORT in the editor) ---
+// a level file is JSON: the size, every per-cell layer, the groups, the START tile and the brush
+// colours - everything in the editor's globals. EDITOR_SAVE_VERSION is bumped if that ever changes shape
+
+// the current level (the editor's globals) as a JSON string
+function level_to_json()
+{
+    return json_stringify({
+        version      : EDITOR_SAVE_VERSION,
+        cols         : global.editor_cols,
+        rows         : global.editor_rows,
+        map          : global.editor_map,
+        interact     : global.editor_interact,
+        deco         : global.editor_deco,
+        cell_colors  : global.editor_cell_colors,
+        cell_group   : global.editor_cell_group,
+        groups       : global.editor_groups,
+        start        : global.editor_start,
+        brush_colors : global.editor_colors,
+    });
+}
+
+// replaces the current level with the one in _json. returns "" on success, otherwise what was
+// wrong with it - in which case the current level is left untouched
+function level_from_json(_json)
+{
+    var _data;
+    try { _data = json_parse(_json); }
+    catch (_e) { return "not a level file"; }
+
+    if (!is_struct(_data) || !variable_struct_exists(_data, "version")) return "not a level file";
+    if (_data.version > EDITOR_SAVE_VERSION) return "made by a newer version of the game";
+
+    // a missing field throws, which counts as a damaged file too
+    var _cols, _rows;
+    try
+    {
+        _cols = _data.cols;
+        _rows = _data.rows;
+        if (!is_real(_cols) || !is_real(_rows) || _cols < EDITOR_MAP_MIN_SIZE || _rows < EDITOR_MAP_MIN_SIZE
+            || _cols > EDITOR_MAP_MAX_COLUMNS || _rows > EDITOR_MAP_MAX_ROWS) return "bad level size";
+
+        // every layer has to be cols x rows
+        var _layers = [_data.map, _data.interact, _data.deco, _data.cell_colors, _data.cell_group];
+        for (var i = 0; i < array_length(_layers); i++)
+        {
+            var _layer = _layers[i];
+            if (!is_array(_layer) || array_length(_layer) != _cols) return "damaged level file";
+            for (var _cx = 0; _cx < _cols; _cx++)
+            {
+                if (!is_array(_layer[_cx]) || array_length(_layer[_cx]) != _rows) return "damaged level file";
+            }
+        }
+        if (!is_array(_data.groups) || !is_array(_data.brush_colors)) return "damaged level file";
+        var _start = _data.start;
+        if (!(is_array(_start) && array_length(_start) == 2) && _start != -1) return "damaged level file";
+    }
+    catch (_e) { return "damaged level file"; }
+
+    global.editor_cols        = _cols;
+    global.editor_rows        = _rows;
+    global.editor_map         = _data.map;
+    global.editor_interact    = _data.interact;
+    global.editor_deco        = _data.deco;
+    global.editor_cell_colors = _data.cell_colors;
+    global.editor_cell_group  = _data.cell_group;
+    global.editor_groups      = _data.groups;
+    global.editor_start       = _data.start;
+    global.editor_colors      = _data.brush_colors;
+    return "";
+}
+
+// writes the current level to _path. returns true if it worked
+function level_save_file(_path)
+{
+    var _file = file_text_open_write(_path);
+    if (_file < 0) return false;
+    file_text_write_string(_file, level_to_json());
+    file_text_close(_file);
+    return true;
+}
+
+// loads the level in _path (see level_from_json). returns "" on success, otherwise what went wrong
+function level_load_file(_path)
+{
+    if (!file_exists(_path)) return "file not found";
+    var _file = file_text_open_read(_path);
+    if (_file < 0) return "couldn't open the file";
+    var _json = "";
+    while (!file_text_eof(_file)) _json += file_text_readln(_file);
+    file_text_close(_file);
+    return level_from_json(_json);
+}

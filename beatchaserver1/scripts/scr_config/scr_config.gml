@@ -253,9 +253,8 @@ function ease_out_elastic(t)
 #macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
 #macro EDITOR_MODE_PLACE  0           // editor modes (see o_editor), Z switches between them
 #macro EDITOR_MODE_SELECT 1
-#macro EDITOR_MODE_DELETE 2
-#macro EDITOR_MODE_COUNT  3
-#macro EDITOR_MODE_NAMES  ["BUILD", "EDIT", "DELETE"] // by mode, as the bottom-left buttons show them
+#macro EDITOR_MODE_COUNT  2
+#macro EDITOR_MODE_NAMES  ["BUILD", "EDIT"] // by mode, as the bottom-left buttons show them
 #macro EDITOR_DOUBLE_CLICK_MS 400     // max ms between clicks on a group name to start renaming it
 #macro EDITOR_GROUP_NAME_MAX  16      // max characters in a group name
 #macro EDITOR_UI_TEXT_SCALE  0.5     // size of the editor panel's text (1 = the default font's size)
@@ -304,3 +303,10 @@ function ease_out_elastic(t)
 #macro EDITOR_START_TILE_ROW PLAYER_TILE_ROW
 #macro EDITOR_START_TILE_COL PLAYER_COL_DOWN
 #macro EDITOR_MESSAGE_MS     2000     // how long a panel message (like "place a START tile") stays up
+
+// --- level editor saving (SAVE / EXPORT / IMPORT, see o_editor and the end of scr_level.gml) ---
+// SAVE writes the level to EDITOR_SAVE_FILE in the game's save folder, and the editor loads it from
+// there when the game starts. EXPORT / IMPORT write / read a level file anywhere, picked in a file dialog
+#macro EDITOR_SAVE_FILE    "editor_level.json"
+#macro EDITOR_SAVE_VERSION 1
+#macro EDITOR_FILE_FILTER  "Beatchaser level|*.json"
