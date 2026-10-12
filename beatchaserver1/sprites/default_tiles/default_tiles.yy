@@ -25,8 +25,8 @@
   "nineSlice":null,
   "origin":0,
   "parent":{
-    "name":"beatchaserver1",
-    "path":"beatchaserver1.yyp",
+    "name":"Tilesets n Spritesheets",
+    "path":"folders/Tilesets n Spritesheets.yy",
   },
   "preMultiplyAlpha":false,
   "resourceType":"GMSprite",

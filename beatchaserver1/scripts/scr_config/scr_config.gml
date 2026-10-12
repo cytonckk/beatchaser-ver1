@@ -295,3 +295,31 @@ function ease_out_elastic(t)
 #macro EDITOR_START_TILE_ROW PLAYER_TILE_ROW
 #macro EDITOR_START_TILE_COL PLAYER_COL_DOWN
 #macro EDITOR_MESSAGE_MS     2000     // how long a panel message (like "place a START tile") stays up
+
+// --- main menu (see o_menu, o_menu_button, rm_menu) ---
+// the buttons are o_btn_* objects placed straight into rm_menu (and BACK into the filler page
+// rooms rm_online, rm_account, rm_settings and rm_achievements). their spr_btn_* sprites are
+// cut out of the ui_sprites sheet - if the sheet changes, those need re-cutting.
+#macro MENU_MARGIN 4                  // px from the screen edges, for the title / filler page text
+#macro MENU_IDLE_TINT make_color_rgb(190, 190, 190) // unselected buttons are dimmed by this
+
+// --- small menu button hover expansion (see o_menu_button) ---
+// the account / settings / achievements icons grow into their named spr_btn_*_wide versions while
+// selected, pushing any buttons to their right along with them. the wide sprite is revealed from
+// the left, with its last MENU_EXPAND_CAP columns (the right-hand border) kept on the moving edge.
+#macro MENU_EXPAND_TIME 0.3  // seconds to fully expand or collapse
+#macro MENU_EXPAND_CAP  5    // px of right-hand border on the wide sprites (same as the small ones')
+
+// t: 0..1 -> 0..1, quick at the start and slowing to a stop at the end
+function ease_out_sine(t)
+{
+    return sin(clamp(t, 0, 1) * pi / 2);
+}
+
+// --- menu selection arrow (see o_menu) ---
+// spr_menu_arrow points at the selected big button from its right side. its 3 frames are the full
+// arrow, a smaller arrow and a line; when the selection leaves the button it plays frames 2, 3 and
+// then nothing, MENU_ARROW_FRAME_TIME seconds each.
+#macro MENU_ARROW_SCALE 0.5       // size of the arrow (1 = the sprite's own size)
+#macro MENU_ARROW_GAP 2           // px between the button's edge and the arrow
+#macro MENU_ARROW_FRAME_TIME 0.06 // seconds per frame of the fade-out
