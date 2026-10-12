@@ -176,8 +176,9 @@ function pickup_bob_offset(_phase_seed)
 }
 
 // --- vertical camera follow (see o_playercam) ---
-// the room is exactly as wide as the view (256px), so only the y scroll matters here.
-// each frame the camera glides this fraction of the remaining distance to the player's y,
+// rm_game is exactly as wide as the view (256px), so there only the y scroll matters - but an
+// editor level can be resized wider, so the camera follows x too (the view stops at the room's edges).
+// each frame the camera glides this fraction of the remaining distance to the player,
 // so it never snaps grid-to-grid and never gets stuck if the player is blocked by a wall.
 #macro CAMERA_FOLLOW_SPEED 0.2 // 0..1, higher = camera catches up to the player faster
 
@@ -234,8 +235,11 @@ function ease_out_elastic(t)
 // all rows/columns are 1-based.
 #macro EDITOR_TILESET default_tiles
 #macro EDITOR_TILE_SIZE 16
-#macro EDITOR_MAP_COLUMNS 16          // map width in cells, border included (same as rm_game)
-#macro EDITOR_MAP_ROWS 30             // map height in cells, border included (same as rm_game)
+#macro EDITOR_MAP_COLUMNS 16          // default map width in cells, border included (same as rm_game)
+#macro EDITOR_MAP_ROWS 30             // default map height in cells, border included (same as rm_game)
+#macro EDITOR_MAP_MIN_SIZE 5          // smallest the W / H arrows go (border included)
+#macro EDITOR_MAP_MAX_COLUMNS 64
+#macro EDITOR_MAP_MAX_ROWS 200
 #macro EDITOR_BORDER_TILE_ROW 3
 #macro EDITOR_BORDER_COL_TOP_LEFT     1
 #macro EDITOR_BORDER_COL_TOP          2 // repeated between the top corners

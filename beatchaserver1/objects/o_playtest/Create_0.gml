@@ -13,9 +13,9 @@ var _size = EDITOR_TILE_SIZE;
 instance_create_layer(0, 0, "Instances", o_music);
 
 var _belts = [o_conveyor_right, o_conveyor_up, o_conveyor_left, o_conveyor_down]; // by editor direction
-for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+for (var _cx = 0; _cx < global.editor_cols; _cx++)
 {
-    for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+    for (var _cy = 0; _cy < global.editor_rows; _cy++)
     {
         var _x = _cx * _size;
         var _y = _cy * _size;
@@ -36,4 +36,4 @@ for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
 // player on the START tile, then the camera on the player (o_playercam reads o_player.y on create)
 var _start = global.editor_start;
 instance_create_layer(_start[0] * _size, _start[1] * _size, "Instances", o_player);
-instance_create_layer(0, o_player.y, "Instances", o_playercam);
+instance_create_layer(o_player.x, o_player.y, "Instances", o_playercam);

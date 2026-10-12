@@ -72,6 +72,16 @@ if (_pressed)
     if (rect_hit(_mx, _my, btn_beat_next)) edit_beat = (edit_beat + 1) mod BEATS_PER_MEASURE;
 }
 
+// --- level size (BUILD / DELETE mode): the W / H arrows, hold shift for 5 at a time ---
+if (_pressed && mode != EDITOR_MODE_SELECT)
+{
+    var _step = keyboard_check(vk_shift) ? 5 : 1;
+    if (rect_hit(_mx, _my, btn_cols_less)) resize_level(global.editor_cols - _step, global.editor_rows);
+    if (rect_hit(_mx, _my, btn_cols_more)) resize_level(global.editor_cols + _step, global.editor_rows);
+    if (rect_hit(_mx, _my, btn_rows_less)) resize_level(global.editor_cols, global.editor_rows - _step);
+    if (rect_hit(_mx, _my, btn_rows_more)) resize_level(global.editor_cols, global.editor_rows + _step);
+}
+
 // --- scroll the map (or the group list, if the mouse is over it) ---
 var _wheel = mouse_wheel_down() - mouse_wheel_up();
 var _over_list = (mode == EDITOR_MODE_SELECT && _mx >= panel_x && _my >= list_y && _my < list_y + list_rows * list_row_h);
@@ -83,11 +93,15 @@ if (_over_list)
     _wheel = 0;
 }
 
-var _scroll = _wheel * EDITOR_SCROLL_SPEED;
-// W/S scroll too, except in EDIT mode with something selected - there WASD moves the selection
+// shift + wheel scrolls sideways
+var _scroll   = keyboard_check(vk_shift) ? 0 : _wheel * EDITOR_SCROLL_SPEED;
+var _scroll_x = keyboard_check(vk_shift) ? _wheel * EDITOR_SCROLL_SPEED : 0;
+// WASD scroll too, except in EDIT mode with something selected - there WASD moves the selection
 var _wasd_moves = (mode == EDITOR_MODE_SELECT && sel_count > 0);
-if (keyboard_check(vk_down) || (!_wasd_moves && keyboard_check(ord("S")))) _scroll += EDITOR_SCROLL_SPEED / 4;
-if (keyboard_check(vk_up)   || (!_wasd_moves && keyboard_check(ord("W")))) _scroll -= EDITOR_SCROLL_SPEED / 4;
+if (keyboard_check(vk_down)  || (!_wasd_moves && keyboard_check(ord("S")))) _scroll   += EDITOR_SCROLL_SPEED / 4;
+if (keyboard_check(vk_up)    || (!_wasd_moves && keyboard_check(ord("W")))) _scroll   -= EDITOR_SCROLL_SPEED / 4;
+if (keyboard_check(vk_right) || (!_wasd_moves && keyboard_check(ord("D")))) _scroll_x += EDITOR_SCROLL_SPEED / 4;
+if (keyboard_check(vk_left)  || (!_wasd_moves && keyboard_check(ord("A")))) _scroll_x -= EDITOR_SCROLL_SPEED / 4;
 
 if (_wasd_moves)
 {
@@ -96,15 +110,20 @@ if (_wasd_moves)
     if (_dx != 0) move_selection(_dx, 0);
     if (_dy != 0) move_selection(0, _dy);
 }
-scroll_y = clamp(scroll_y + _scroll, 0, max(0, map_height - map_view_h));
+scroll_x += _scroll_x;
+scroll_y += _scroll;
+update_map_layout(); // clamps both
 
 // --- map ---
 hover_cx = -1;
 hover_cy = -1;
 
-var _cx = clamp(floor((_mx - map_x) / EDITOR_TILE_SIZE), 0, EDITOR_MAP_COLUMNS - 1);
-var _cy = clamp(floor((_my + round(scroll_y)) / EDITOR_TILE_SIZE), 0, EDITOR_MAP_ROWS - 1);
-var _over_map = (_mx >= map_x && _mx < map_x + map_width && _my >= 0 && _my < map_view_h && dragging_slider < 0);
+var _cx = clamp(floor((_mx - map_x) / EDITOR_TILE_SIZE), 0, global.editor_cols - 1);
+var _cy = clamp(floor((_my + round(scroll_y)) / EDITOR_TILE_SIZE), 0, global.editor_rows - 1);
+// the map runs behind the side panels, but not under the buttons on them
+var _over_ui  = (_mx >= panel_x - 4) || (_mx < ui_side - 8 && _my < btn_play[1] + btn_play[2] + 12);
+var _over_map = (_mx >= map_x && _mx < map_x + map_width && _my >= 0 && _my < min(map_view_h, map_height - round(scroll_y))
+                 && !_over_ui && dragging_slider < 0);
 
 if (_over_map && !is_border_cell(_cx, _cy))
 {

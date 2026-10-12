@@ -1,6 +1,7 @@
 // --- level editor ---
-// laid out like Geometry Dash's editor: the map sits in the middle and scrolls vertically (mouse
-// wheel / W S / the arrow keys). round BACK and PLAY buttons on its left, the edit panel (SELECT
+// laid out like Geometry Dash's editor: the map sits in the middle (black around it) and scrolls
+// (mouse wheel / W S / the arrow keys up and down; shift + wheel / A D / left right sideways, once
+// it's resized wider than the screen). the W / H arrows top right resize it (BUILD / DELETE mode). round BACK and PLAY buttons on its left, the edit panel (SELECT
 // mode) on its right with the BEAT picker (ALL, then < 1..4 >) under it. along the bottom: the
 // BUILD / EDIT / DELETE mode buttons (Z cycles), the palette in the middle with its WALLS /
 // INTERACT / DECO tabs on top (Q / E cycle, arrows page through it), and ROTATE / COLOR on the
@@ -32,40 +33,48 @@
 gpu_set_texfilter(false);
 
 // same as o_music: GUI layer matches the game view so it scales to the window the same way.
-// rm_editor's view is 400x225 so there's room for the panels around the 256px wide map
+// rm_editor's view is 400x225 so there's room for the panels around a default-sized (256px wide) map
 display_set_gui_size(camera_get_view_width(view_camera[0]), camera_get_view_height(view_camera[0]));
 
 // tiles are stored as an index into the sheet: (row - 1) * sheet_columns + (column - 1), or -1 for empty.
 // for walls that index is the auto-tiled piece, so the row says which wall style it is
 sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
 
+// the level's size in cells, border included. starts at EDITOR_MAP_COLUMNS x EDITOR_MAP_ROWS (the
+// same as rm_game), the W / H arrows in the right panel resize it (see resize_level)
+if (!variable_global_exists("editor_cols"))
+{
+    global.editor_cols = EDITOR_MAP_COLUMNS;
+    global.editor_rows = EDITOR_MAP_ROWS;
+}
+
 // the map lives in a global so it survives leaving the editor and coming back (for this session only)
 if (!variable_global_exists("editor_map"))
 {
-    global.editor_map = array_create(EDITOR_MAP_COLUMNS);
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    global.editor_map = array_create(global.editor_cols);
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        global.editor_map[_cx] = array_create(EDITOR_MAP_ROWS, -1);
+        global.editor_map[_cx] = array_create(global.editor_rows, -1);
     }
 }
 
 // interactables layer: conveyor direction (0 right, 1 up, 2 left, 3 down) per cell, or -1
 if (!variable_global_exists("editor_interact"))
 {
-    global.editor_interact = array_create(EDITOR_MAP_COLUMNS);
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    global.editor_interact = array_create(global.editor_cols);
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        global.editor_interact[_cx] = array_create(EDITOR_MAP_ROWS, -1);
+        global.editor_interact[_cx] = array_create(global.editor_rows, -1);
     }
 }
 
 // decorations layer: index into EDITOR_DECO_TILES per cell, or -1
 if (!variable_global_exists("editor_deco"))
 {
-    global.editor_deco = array_create(EDITOR_MAP_COLUMNS);
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    global.editor_deco = array_create(global.editor_cols);
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        global.editor_deco[_cx] = array_create(EDITOR_MAP_ROWS, -1);
+        global.editor_deco[_cx] = array_create(global.editor_rows, -1);
     }
 }
 
@@ -162,12 +171,12 @@ if (!variable_global_exists("editor_colors"))
 }
 if (!variable_global_exists("editor_cell_colors"))
 {
-    global.editor_cell_colors = array_create(EDITOR_MAP_COLUMNS);
-    global.editor_cell_group  = array_create(EDITOR_MAP_COLUMNS);
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    global.editor_cell_colors = array_create(global.editor_cols);
+    global.editor_cell_group  = array_create(global.editor_cols);
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        global.editor_cell_colors[_cx] = array_create(EDITOR_MAP_ROWS, -1);
-        global.editor_cell_group[_cx]  = array_create(EDITOR_MAP_ROWS, -1);
+        global.editor_cell_colors[_cx] = array_create(global.editor_rows, -1);
+        global.editor_cell_group[_cx]  = array_create(global.editor_rows, -1);
     }
     global.editor_groups = [];
 }
@@ -177,8 +186,8 @@ mode = EDITOR_MODE_PLACE;
 
 // selection (SELECT mode): sel[cx][cy] is true for selected walls. sel_primary is the wall whose
 // colours the picker shows when several are selected
-sel = array_create(EDITOR_MAP_COLUMNS);
-for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++) sel[_cx] = array_create(EDITOR_MAP_ROWS, false);
+sel = array_create(global.editor_cols);
+for (var _cx = 0; _cx < global.editor_cols; _cx++) sel[_cx] = array_create(global.editor_rows, false);
 sel_count   = 0;
 sel_primary = [-1, -1];
 box_dragging = false; // true while dragging out a selection box
@@ -186,7 +195,8 @@ box_start    = [0, 0]; // cell the box drag started on
 box_end      = [0, 0];
 
 selected = palette[0].tile;
-scroll_y = variable_global_exists("editor_scroll_y") ? global.editor_scroll_y : 0; // kept across playtests
+scroll_x = variable_global_exists("editor_scroll_x") ? global.editor_scroll_x : 0; // kept across playtests
+scroll_y = variable_global_exists("editor_scroll_y") ? global.editor_scroll_y : 0;
 
 // a short message shown at the bottom of the map (e.g. PLAY with no START tile)
 message      = "";
@@ -201,27 +211,26 @@ bar_top       = _gui_h - (EDITOR_PALETTE_ROWS * 20 + 3);
 tab_y         = bar_top - 12;
 tab_w         = 44;
 
-// the map, centred between the left buttons and the edit panel, above the tabs
-map_width     = EDITOR_MAP_COLUMNS * EDITOR_TILE_SIZE;
-map_height    = EDITOR_MAP_ROWS * EDITOR_TILE_SIZE;
-map_x         = (_gui_w - map_width) div 2;
+// the panels either side of the screen are as wide as the space a default-sized map leaves. the
+// map goes behind them, everything outside its border is black (see update_map_layout)
+ui_side       = (_gui_w - EDITOR_MAP_COLUMNS * EDITOR_TILE_SIZE) div 2;
 map_view_h    = tab_y; // how much of the map shows at once
 
-// left of the map: round BACK and PLAY buttons ([centre x, centre y, radius])
-btn_back      = [map_x div 2, 16, 11];
-btn_play      = [map_x div 2, 46, 13];
+// left: round BACK and PLAY buttons ([centre x, centre y, radius])
+btn_back      = [ui_side div 2, 16, 11];
+btn_play      = [ui_side div 2, 46, 13];
 
 // bottom-left: BUILD / EDIT / DELETE ({ x, y, w, h })
 mode_buttons  = [];
 var _mode_order = [EDITOR_MODE_PLACE, EDITOR_MODE_SELECT, EDITOR_MODE_DELETE];
 for (var i = 0; i < 3; i++)
 {
-    array_push(mode_buttons, { mode : _mode_order[i], x : 4, y : bar_top + 3 + i * 20, w : map_x - 12, h : 18 });
+    array_push(mode_buttons, { mode : _mode_order[i], x : 4, y : bar_top + 3 + i * 20, w : ui_side - 12, h : 18 });
 }
 
 // bottom-centre: the palette, in pages of slot_columns x EDITOR_PALETTE_ROWS slots, with page arrows either side
-area_left     = map_x + 12;           // palette / colour picker area, between the page arrows
-area_right    = map_x + map_width - 12;
+area_left     = ui_side + 12;           // palette / colour picker area, between the page arrows
+area_right    = _gui_w - ui_side - 12;
 slot_pitch    = 20;
 slot_size     = 18;
 slot_columns  = (area_right - area_left + 2) div slot_pitch;
@@ -229,11 +238,11 @@ slots_x       = area_left + (area_right - area_left - (slot_columns * slot_pitch
 slots_y       = bar_top + 3;
 slots_per_page = slot_columns * EDITOR_PALETTE_ROWS;
 palette_page  = 0;
-page_prev     = { x : map_x,      y : slots_y + 16, w : 10, h : 24 };
+page_prev     = { x : ui_side,    y : slots_y + 16, w : 10, h : 24 };
 page_next     = { x : area_right + 2, y : slots_y + 16, w : 10, h : 24 };
 
 // bottom-right: ROTATE and COLOR
-panel_x       = map_x + map_width + 8; // right panel / bottom-right column
+panel_x       = _gui_w - ui_side + 8; // right panel / bottom-right column
 panel_w       = _gui_w - 4 - panel_x;
 panel_right   = panel_x + panel_w;
 btn_rotate    = { x : panel_x, y : bar_top + 3,  w : panel_w, h : 28 };
@@ -261,6 +270,13 @@ btn_beat_all    = { x : panel_x,      y : beat_y, w : 18, h : 14 };
 btn_beat_prev   = { x : panel_x + 22, y : beat_y, w : 9,  h : 14 };
 btn_beat_next   = { x : panel_right - 9, y : beat_y, w : 9, h : 14 };
 
+// level size (BUILD / DELETE mode), at the top of the right panel: W < n > and H < n >
+size_y          = 4;
+btn_cols_less   = { x : panel_x + 12,     y : size_y + 10, w : 9, h : 12 };
+btn_cols_more   = { x : panel_right - 9,  y : size_y + 10, w : 9, h : 12 };
+btn_rows_less   = { x : panel_x + 12,     y : size_y + 26, w : 9, h : 12 };
+btn_rows_more   = { x : panel_right - 9,  y : size_y + 26, w : 9, h : 12 };
+
 // edit panel (SELECT mode), above the BEAT picker: DESELECT / UNGROUP / NEW GROUP, then the group list
 btn_deselect    = { x : panel_x, y : 4,  w : panel_w, h : 14 };
 btn_ungroup     = { x : panel_x, y : 20, w : panel_w, h : 14 };
@@ -285,6 +301,69 @@ draw_conveyor   = level_draw_conveyor;
 
 copy_colors = level_copy_colors;
 
+// where the map is on screen: centred if it fits across, otherwise scrolled by scroll_x. call
+// after the level is resized
+update_map_layout = function()
+{
+    var _gui_w = display_get_gui_width();
+    map_width  = global.editor_cols * EDITOR_TILE_SIZE;
+    map_height = global.editor_rows * EDITOR_TILE_SIZE;
+    // a wide map can scroll until its edges clear the side panels
+    scroll_x   = clamp(scroll_x, 0, max(0, map_width - _gui_w + 2 * ui_side));
+    scroll_y   = clamp(scroll_y, 0, max(0, map_height - map_view_h));
+    map_x      = (map_width <= _gui_w - 2 * ui_side) ? (_gui_w - map_width) div 2 : ui_side - round(scroll_x);
+};
+update_map_layout();
+
+// makes the level _cols x _rows cells (border included), keeping the top-left corner where it is.
+// pieces that end up outside the new size or on its border are dropped, as is the START tile
+resize_level = function(_cols, _rows)
+{
+    _cols = clamp(_cols, EDITOR_MAP_MIN_SIZE, EDITOR_MAP_MAX_COLUMNS);
+    _rows = clamp(_rows, EDITOR_MAP_MIN_SIZE, EDITOR_MAP_MAX_ROWS);
+    if (_cols == global.editor_cols && _rows == global.editor_rows) return;
+
+    var _old_cols = global.editor_cols;
+    var _old_rows = global.editor_rows;
+    var _layers   = ["editor_map", "editor_interact", "editor_deco", "editor_cell_colors", "editor_cell_group"];
+
+    for (var i = 0; i < array_length(_layers); i++)
+    {
+        var _old = variable_global_get(_layers[i]);
+        var _new = array_create(_cols);
+        for (var _cx = 0; _cx < _cols; _cx++)
+        {
+            _new[_cx] = array_create(_rows, -1);
+            if (_cx == 0 || _cx >= _cols - 1 || _cx >= _old_cols - 1) continue;
+            for (var _cy = 1; _cy < min(_rows - 1, _old_rows - 1); _cy++) _new[_cx][_cy] = _old[_cx][_cy];
+        }
+        variable_global_set(_layers[i], _new);
+    }
+
+    global.editor_cols = _cols;
+    global.editor_rows = _rows;
+
+    if (is_array(global.editor_start) && (level_is_border(global.editor_start[0], global.editor_start[1])
+        || global.editor_start[0] >= _cols || global.editor_start[1] >= _rows))
+    {
+        global.editor_start = -1;
+    }
+
+    // the selection grid has to match the new size, so start it over
+    sel = array_create(_cols);
+    for (var _cx = 0; _cx < _cols; _cx++) sel[_cx] = array_create(_rows, false);
+    sel_count    = 0;
+    sel_primary  = [-1, -1];
+    box_dragging = false;
+
+    // walls along the old edge may have lost neighbours
+    for (var _cx = 0; _cx < _cols; _cx++)
+    {
+        for (var _cy = 0; _cy < _rows; _cy++) autotile_cell(_cx, _cy);
+    }
+    update_map_layout();
+};
+
 // the beat the map and picker show: the one being edited, or beat 1 while editing ALL
 view_beat = function()
 {
@@ -307,9 +386,9 @@ picker_set = function(_slot, _color)
 {
     if (mode == EDITOR_MODE_PLACE) { set_beat_color(global.editor_colors, _slot, _color); return; }
 
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (!sel[_cx][_cy]) continue;
             var _group = global.editor_cell_group[_cx][_cy];
@@ -348,9 +427,9 @@ set_beat_color = function(_set, _slot, _color)
 // --- selection (SELECT mode) ---
 select_clear = function()
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++) sel[_cx][_cy] = false;
+        for (var _cy = 0; _cy < global.editor_rows; _cy++) sel[_cx][_cy] = false;
     }
     sel_count   = 0;
     sel_primary = [-1, -1];
@@ -374,9 +453,9 @@ select_cell_remove = function(_cx, _cy)
     if (sel_primary[0] == _cx && sel_primary[1] == _cy)
     {
         sel_primary = [-1, -1];
-        for (var _x = 0; _x < EDITOR_MAP_COLUMNS && sel_primary[0] < 0; _x++)
+        for (var _x = 0; _x < global.editor_cols && sel_primary[0] < 0; _x++)
         {
-            for (var _y = 0; _y < EDITOR_MAP_ROWS; _y++)
+            for (var _y = 0; _y < global.editor_rows; _y++)
             {
                 if (sel[_x][_y]) { sel_primary = [_x, _y]; break; }
             }
@@ -386,9 +465,9 @@ select_cell_remove = function(_cx, _cy)
 
 select_group = function(_group)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (global.editor_cell_group[_cx][_cy] == _group) select_cell(_cx, _cy);
         }
@@ -403,15 +482,15 @@ move_selection = function(_dx, _dy)
     if (sel_count <= 0) return false;
 
     var _moving = [];
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (!sel[_cx][_cy]) continue;
 
             var _tx = _cx + _dx;
             var _ty = _cy + _dy;
-            if (_tx < 0 || _ty < 0 || _tx >= EDITOR_MAP_COLUMNS || _ty >= EDITOR_MAP_ROWS) return false;
+            if (_tx < 0 || _ty < 0 || _tx >= global.editor_cols || _ty >= global.editor_rows) return false;
             if (is_border_cell(_tx, _ty)) return false;
             if (is_filled_at(_tx, _ty) && !sel[_tx][_ty]) return false;
             if (is_start_at(_tx, _ty)) return false;
@@ -454,9 +533,9 @@ move_selection = function(_dx, _dy)
     sel_primary = [sel_primary[0] + _dx, sel_primary[1] + _dy];
 
     // connections changed both where the walls left and where they landed - just re-tile everything
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++) autotile_cell(_cx, _cy);
+        for (var _cy = 0; _cy < global.editor_rows; _cy++) autotile_cell(_cx, _cy);
     }
     return true;
 };
@@ -465,9 +544,9 @@ move_selection = function(_dx, _dy)
 group_membership = function(_group)
 {
     var _in = 0;
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (sel[_cx][_cy] && global.editor_cell_group[_cx][_cy] == _group) _in++;
         }
@@ -479,9 +558,9 @@ group_membership = function(_group)
 // moves every selected wall into _group (out of whatever group it was in). they take on its colours
 add_selection_to_group = function(_group)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (sel[_cx][_cy]) global.editor_cell_group[_cx][_cy] = _group;
         }
@@ -505,9 +584,9 @@ new_group_from_selection = function()
 // takes the selected walls that are in _group back out of it, as individuals keeping its colours
 remove_selection_from_group = function(_group)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (!sel[_cx][_cy] || global.editor_cell_group[_cx][_cy] != _group) continue;
             global.editor_cell_colors[_cx][_cy] = copy_colors(global.editor_groups[_group].colors);
@@ -519,9 +598,9 @@ remove_selection_from_group = function(_group)
 // takes every selected wall out of its group. each keeps the group's colours as its own
 ungroup_selection = function()
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (!sel[_cx][_cy] || global.editor_cell_group[_cx][_cy] < 0) continue;
             global.editor_cell_colors[_cx][_cy] = copy_colors(cell_colors_at(_cx, _cy));
@@ -649,14 +728,18 @@ start_playtest = function()
         message_time = current_time;
         return false;
     }
+    global.editor_scroll_x = scroll_x;
     global.editor_scroll_y = scroll_y;
+    // rm_playtest is as big as the level, so its camera stops at the level's edges
+    room_set_width(rm_playtest, global.editor_cols * EDITOR_TILE_SIZE);
+    room_set_height(rm_playtest, global.editor_rows * EDITOR_TILE_SIZE);
     room_goto(rm_playtest);
     return true;
 };
 
 is_conveyor_at = function(_cx, _cy)
 {
-    if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
+    if (_cx < 0 || _cy < 0 || _cx >= global.editor_cols || _cy >= global.editor_rows) return false;
     return (global.editor_interact[_cx][_cy] >= 0);
 };
 
@@ -674,7 +757,7 @@ rotate_dir = function(_dir)
 
 is_deco_at = function(_cx, _cy)
 {
-    if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
+    if (_cx < 0 || _cy < 0 || _cx >= global.editor_cols || _cy >= global.editor_rows) return false;
     return (global.editor_deco[_cx][_cy] >= 0);
 };
 
@@ -722,9 +805,9 @@ set_deco = function(_cx, _cy, _deco)
 // R in SELECT mode: turns every selected conveyor clockwise (walls are left alone)
 rotate_selection = function()
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (sel[_cx][_cy] && is_conveyor_at(_cx, _cy)) global.editor_interact[_cx][_cy] = rotate_dir(global.editor_interact[_cx][_cy]);
         }
@@ -733,7 +816,7 @@ rotate_selection = function()
 
 is_wall_at = function(_cx, _cy)
 {
-    if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
+    if (_cx < 0 || _cy < 0 || _cx >= global.editor_cols || _cy >= global.editor_rows) return false;
     if (is_border_cell(_cx, _cy)) return false;
     return (global.editor_map[_cx][_cy] >= 0);
 };

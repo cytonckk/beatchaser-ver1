@@ -7,20 +7,13 @@ var _my    = device_mouse_y_to_gui(0);
 var _defaults = EDITOR_DEFAULT_COLORS;
 var _beat     = view_beat(); // which beat's colours everything shows
 
-// --- backdrop: GD-style blue with a faint grid, the map's own area in black ---
-draw_set_color(make_color_rgb(28, 70, 170));
+// --- backdrop: black everywhere outside the map's border (editor only, the game has no such space) ---
+draw_set_color(c_black);
 draw_rectangle(0, 0, _gui_w, _gui_h, false);
-draw_set_alpha(0.12);
-draw_set_color(c_black);
-for (var _gx = (map_x mod _size) - _size; _gx < _gui_w; _gx += _size) draw_line(_gx, 0, _gx, _gui_h);
-for (var _gy = -(_sy mod _size); _gy < _gui_h; _gy += _size)          draw_line(0, _gy, _gui_w, _gy);
-draw_set_alpha(1);
-draw_set_color(c_black);
-draw_rectangle(map_x, -_sy, map_x + map_width - 1, map_height - 1 - _sy, false);
 
 // --- map (only the rows on screen) ---
 var _first_row = max(0, _sy div _size);
-var _last_row  = min(EDITOR_MAP_ROWS - 1, (_sy + map_view_h) div _size);
+var _last_row  = min(global.editor_rows - 1, (_sy + map_view_h) div _size);
 
 // tiles first, each recoloured with its own colours (the border always uses the defaults)...
 level_draw_cells(_first_row, _last_row, -_sy, _beat, map_x);
@@ -63,7 +56,7 @@ else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
 draw_set_alpha(0.15);
 for (var _cy = _first_row; _cy <= _last_row; _cy++)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
         // faint grid on empty cells so it's clear where tiles snap to
         if (is_border_cell(_cx, _cy) || is_filled_at(_cx, _cy) || is_start_at(_cx, _cy)) continue;
@@ -77,7 +70,7 @@ draw_set_alpha(1);
 // selected walls
 for (var _cy = _first_row; _cy <= _last_row; _cy++)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
         if (!sel[_cx][_cy]) continue;
         var _x = map_x + _cx * _size;
@@ -112,12 +105,20 @@ if (message != "" && current_time - message_time < EDITOR_MESSAGE_MS)
     var _msg_w = string_width(message) * EDITOR_UI_TEXT_SCALE;
     var _msg_y = map_view_h - 12;
     draw_set_color(c_black);
-    draw_rectangle(map_x + 4, _msg_y - 2, map_x + 8 + _msg_w, _msg_y + 8, false);
+    var _msg_x = max(map_x, ui_side);
+    draw_rectangle(_msg_x + 4, _msg_y - 2, _msg_x + 8 + _msg_w, _msg_y + 8, false);
     draw_set_color(c_red);
-    ui_text(map_x + 6, _msg_y, message);
+    ui_text(_msg_x + 6, _msg_y, message);
 }
 
 // --- left: BACK and PLAY ---
+// the side panels sit over the map, so dim the map under them a little
+draw_set_alpha(0.6);
+draw_set_color(c_black);
+if (map_x < ui_side)                           draw_rectangle(0, 0, ui_side - 5, map_view_h, false);
+if (map_x + map_width > panel_x - 4)           draw_rectangle(panel_x - 4, 0, _gui_w, map_view_h, false);
+draw_set_alpha(1);
+
 draw_round_button(btn_back);
 draw_set_color(c_white);
 draw_triangle(btn_back[0] - 6, btn_back[1], btn_back[0], btn_back[1] - 5, btn_back[0], btn_back[1] + 5, false);
@@ -198,6 +199,24 @@ if (mode == EDITOR_MODE_SELECT)
     if (list_scroll + _shown < _count) ui_text(panel_right - 4, list_y + (list_rows - 1) * list_row_h, "v");
 }
 
+// --- right: level size (BUILD / DELETE mode) ---
+if (mode != EDITOR_MODE_SELECT)
+{
+    ui_text_center(panel_x + panel_w / 2, size_y + 3, "LEVEL SIZE");
+    var _rows_info = [[btn_cols_less, btn_cols_more, "W", global.editor_cols], [btn_rows_less, btn_rows_more, "H", global.editor_rows]];
+    for (var i = 0; i < 2; i++)
+    {
+        var _less = _rows_info[i][0];
+        var _more = _rows_info[i][1];
+        var _my2  = _less.y + _less.h / 2;
+        ui_text_center(panel_x + 4, _my2, _rows_info[i][2], 1, c_gray);
+        draw_set_color(c_aqua);
+        draw_triangle(_less.x + 1, _my2, _less.x + 8, _less.y + 1, _less.x + 8, _less.y + _less.h - 1, false);
+        draw_triangle(_more.x + 8, _my2, _more.x + 1, _more.y + 1, _more.x + 1, _more.y + _more.h - 1, false);
+        ui_text_center((_less.x + _less.w + _more.x) / 2, _my2, string(_rows_info[i][3]), 1.25);
+    }
+}
+
 // --- right: BEAT picker, like GD's layer arrows - cyan ALL, then pink < beat > ---
 ui_text_center(panel_x + panel_w / 2, beat_y - 6, "BEAT");
 draw_ui_button(btn_beat_all, (edit_beat < 0) ? make_color_rgb(40, 210, 230) : make_color_rgb(40, 120, 150), "ALL");
@@ -217,7 +236,7 @@ draw_rectangle(0, bar_top, _gui_w, _gui_h, false);
 draw_set_color(make_color_rgb(70, 90, 140));
 draw_line(0, bar_top, _gui_w, bar_top);
 draw_set_color(make_color_rgb(50, 60, 90));
-draw_line(map_x - 4, bar_top + 4, map_x - 4, _gui_h - 4);
+draw_line(ui_side - 4, bar_top + 4, ui_side - 4, _gui_h - 4);
 draw_line(panel_x - 4, bar_top + 4, panel_x - 4, _gui_h - 4);
 
 // palette tabs, sitting on top of the bar (BUILD mode only)

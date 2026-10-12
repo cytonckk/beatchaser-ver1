@@ -4,16 +4,16 @@
 
 function level_is_border(_cx, _cy)
 {
-    return (_cx == 0 || _cy == 0 || _cx == EDITOR_MAP_COLUMNS - 1 || _cy == EDITOR_MAP_ROWS - 1);
+    return (_cx == 0 || _cy == 0 || _cx == global.editor_cols - 1 || _cy == global.editor_rows - 1);
 }
 
 // which row-3 border tile goes in a border cell, depending on which corner / edge it's on
 function level_border_tile(_cx, _cy)
 {
     var _left   = (_cx == 0);
-    var _right  = (_cx == EDITOR_MAP_COLUMNS - 1);
+    var _right  = (_cx == global.editor_cols - 1);
     var _top    = (_cy == 0);
-    var _bottom = (_cy == EDITOR_MAP_ROWS - 1);
+    var _bottom = (_cy == global.editor_rows - 1);
 
     var _col;
     if (_top)         _col = _left ? EDITOR_BORDER_COL_TOP_LEFT    : (_right ? EDITOR_BORDER_COL_TOP_RIGHT    : EDITOR_BORDER_COL_TOP);
@@ -130,7 +130,7 @@ function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0
     shader_set(sh_tile_recolor);
     for (var _cy = _first_row; _cy <= _last_row; _cy++)
     {
-        for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+        for (var _cx = 0; _cx < global.editor_cols; _cx++)
         {
             var _x = _cx * _size + _x_offset;
             var _y = _cy * _size + _y_offset;
