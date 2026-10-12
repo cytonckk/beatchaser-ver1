@@ -130,6 +130,8 @@ draw_set_color(ui_icon_color(_can_play));
 draw_triangle(btn_play[0] - 4, btn_play[1] - 6, btn_play[0] - 4, btn_play[1] + 6, btn_play[0] + 6, btn_play[1], false);
 ui_text_center(btn_play[0], btn_play[1] + btn_play[2] + 6, "PLAY", 1, ui_icon_color(_can_play));
 
+draw_ui_button(btn_undo,   "UNDO", false, 1, array_length(global.editor_undo) > 0);
+draw_ui_button(btn_redo,   "REDO", false, 1, array_length(global.editor_redo) > 0);
 draw_ui_button(btn_save,   "SAVE");
 draw_ui_button(btn_levels, "LEVELS");
 draw_ui_button(btn_import, "IMPORT");

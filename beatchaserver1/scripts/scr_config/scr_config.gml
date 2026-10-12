@@ -312,6 +312,7 @@ function ease_out_elastic(t)
 #macro EDITOR_SETTINGS_FILE  "editor.ini"      // remembers the last level opened
 #macro EDITOR_OLD_SAVE_FILE  "editor_level.json" // where SAVE used to write - moved into the list as a level on startup
 #macro EDITOR_LEVEL_NAME_MAX 20
+#macro EDITOR_UNDO_MAX       50                 // undo steps kept (each is a copy of the whole level)
 #macro EDITOR_LIST_CONFIRM_MS 3000             // how long "SURE?" (delete) / "click again" (unsaved changes) waits
 #macro EDITOR_SAVE_VERSION 1
 #macro EDITOR_FILE_FILTER  "Beatchaser level|*.json"

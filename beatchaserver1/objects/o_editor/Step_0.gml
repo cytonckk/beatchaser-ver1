@@ -2,13 +2,12 @@ var _mx = device_mouse_x_to_gui(0);
 var _my = device_mouse_y_to_gui(0);
 var _pressed = mouse_check_button_pressed(mb_left);
 
-// unsaved changes (the * after the level's name) - only checked every few frames, it means
-// turning the whole level into JSON
-if (current_time - dirty_time > 250)
-{
-    dirty      = level_is_dirty();
-    dirty_time = current_time;
-}
+var _ctrl = keyboard_check(vk_control);
+
+// --- undo history: did the last input change the level? checked once the mouse is let go, so a
+// whole drag is one step (see history_check) ---
+if (history_pending && !mouse_check_button(mb_any)) history_check();
+if (_pressed || mouse_check_button_released(mb_any) || keyboard_check_pressed(vk_anykey)) history_pending = true;
 
 // --- renaming a group: while typing, nothing else reacts (so W/S don't scroll, ESC doesn't leave) ---
 if (rename_group >= 0)
@@ -81,15 +80,20 @@ if (keyboard_check_pressed(ord("P")) || (_pressed && circle_hit(_mx, _my, btn_pl
     if (start_playtest()) exit;
 }
 
-// --- SAVE / LEVELS / IMPORT / EXPORT ---
-if (_pressed && rect_hit(_mx, _my, btn_save))   save_level();
+// --- UNDO / REDO (buttons, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z) ---
+var _undo_key = _ctrl && keyboard_check_pressed(ord("Z"));
+if ((_undo_key && !keyboard_check(vk_shift)) || (_pressed && rect_hit(_mx, _my, btn_undo))) { undo(); exit; }
+if ((_undo_key && keyboard_check(vk_shift)) || (_ctrl && keyboard_check_pressed(ord("Y"))) || (_pressed && rect_hit(_mx, _my, btn_redo))) { redo(); exit; }
+
+// --- SAVE (button or Ctrl+S) / LEVELS / IMPORT / EXPORT ---
+if ((_ctrl && keyboard_check_pressed(ord("S"))) || (_pressed && rect_hit(_mx, _my, btn_save))) save_level();
 if (_pressed && rect_hit(_mx, _my, btn_levels)) { levels_open(); exit; }
 if (_pressed && rect_hit(_mx, _my, btn_import)) { import_level(); exit; } // the level may have changed size under the mouse
 if (_pressed && rect_hit(_mx, _my, btn_export)) export_level();
 
 // --- switch mode (Z, or the BUILD / EDIT buttons) ---
 var _new_mode = mode;
-if (keyboard_check_pressed(ord("Z"))) _new_mode = (mode + 1) mod EDITOR_MODE_COUNT;
+if (!_ctrl && keyboard_check_pressed(ord("Z"))) _new_mode = (mode + 1) mod EDITOR_MODE_COUNT;
 for (var i = 0; i < array_length(mode_buttons); i++)
 {
     if (_pressed && rect_hit(_mx, _my, mode_buttons[i])) _new_mode = mode_buttons[i].mode;
@@ -113,6 +117,19 @@ if (mode == EDITOR_MODE_PLACE)
 if (keyboard_check_pressed(ord("Q"))) tab = (tab + EDITOR_TAB_COUNT - 1) mod EDITOR_TAB_COUNT;
 if (keyboard_check_pressed(ord("E"))) tab = (tab + 1) mod EDITOR_TAB_COUNT;
 if (tab != _old_tab) palette_page = 0;
+
+// --- 1-9 pick that slot of the palette page (BUILD mode) ---
+if (mode == EDITOR_MODE_PLACE && !_ctrl)
+{
+    for (var _n = 1; _n <= 9; _n++)
+    {
+        var _i = palette_page * slots_per_page + _n - 1;
+        if (keyboard_check_pressed(ord(string(_n))) && _i < array_length(palette_items())) palette_pick(_i);
+    }
+}
+
+// --- Delete / Backspace: delete the selection (EDIT mode) ---
+if (mode == EDITOR_MODE_SELECT && sel_count > 0 && (keyboard_check_pressed(vk_delete) || keyboard_check_pressed(vk_backspace))) delete_selection();
 
 // --- R rotates: the conveyor brush in BUILD mode (switching back to conveyors if START was
 // picked), the selected conveyors in EDIT mode ---
@@ -158,8 +175,9 @@ if (_over_list)
 // shift + wheel scrolls sideways
 var _scroll   = keyboard_check(vk_shift) ? 0 : _wheel * EDITOR_SCROLL_SPEED;
 var _scroll_x = keyboard_check(vk_shift) ? _wheel * EDITOR_SCROLL_SPEED : 0;
-// WASD scroll too, except in EDIT mode with something selected - there WASD moves the selection
-var _wasd_moves = (mode == EDITOR_MODE_SELECT && sel_count > 0);
+// WASD scroll too, except in EDIT mode with something selected - there WASD moves the selection.
+// not while Ctrl is held (Ctrl+S)
+var _wasd_moves = (mode == EDITOR_MODE_SELECT && sel_count > 0) || _ctrl;
 if (keyboard_check(vk_down)  || (!_wasd_moves && keyboard_check(ord("S")))) _scroll   += EDITOR_SCROLL_SPEED / 4;
 if (keyboard_check(vk_up)    || (!_wasd_moves && keyboard_check(ord("W")))) _scroll   -= EDITOR_SCROLL_SPEED / 4;
 if (keyboard_check(vk_right) || (!_wasd_moves && keyboard_check(ord("D")))) _scroll_x += EDITOR_SCROLL_SPEED / 4;
@@ -169,6 +187,7 @@ if (_wasd_moves)
 {
     var _dx = keyboard_check_pressed(ord("D")) - keyboard_check_pressed(ord("A"));
     var _dy = keyboard_check_pressed(ord("S")) - keyboard_check_pressed(ord("W"));
+    if (_ctrl) { _dx = 0; _dy = 0; }
     if (_dx != 0) move_selection(_dx, 0);
     if (_dy != 0) move_selection(0, _dy);
 }
@@ -211,6 +230,7 @@ if (mode == EDITOR_MODE_PLACE)
             }
         }
         if (mouse_check_button(mb_right)) erase_cell(_cx, _cy);
+        if (mouse_check_button_pressed(mb_middle)) eyedrop(_cx, _cy);
     }
 }
 else

@@ -1,4 +1,7 @@
 // --- level editor ---
+// shortcuts: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo / redo, Ctrl+S saves, 1-9 pick from the palette
+// page, middle click picks up the piece under the mouse (and its colours) as the brush, Delete /
+// Backspace deletes the selection, R rotates, Q / E switch tabs, Z switches mode, P plays.
 // laid out like Geometry Dash's editor: the map sits in the middle (black around it) and scrolls
 // (mouse wheel / W S / the arrow keys up and down; shift + wheel / A D / left right sideways, once
 // it's resized wider than the screen). the W / H arrows top right resize it (BUILD mode). round
@@ -183,11 +186,14 @@ map_view_h    = tab_y; // how much of the map shows at once
 btn_back      = [ui_side div 2, 16, 11];
 btn_play      = [ui_side div 2, 46, 13];
 
-// under them: SAVE / LEVELS / IMPORT / EXPORT
-btn_save      = { x : 4, y : 72,  w : ui_side - 12, h : 16 };
-btn_levels    = { x : 4, y : 91,  w : ui_side - 12, h : 16 };
-btn_import    = { x : 4, y : 110, w : ui_side - 12, h : 16 };
-btn_export    = { x : 4, y : 129, w : ui_side - 12, h : 16 };
+// under them: UNDO | REDO, SAVE, LEVELS, IMPORT | EXPORT
+var _half     = (ui_side - 14) div 2;
+btn_undo      = { x : 4,             y : 72,  w : _half,        h : 16 };
+btn_redo      = { x : ui_side - 8 - _half, y : 72, w : _half,   h : 16 };
+btn_save      = { x : 4,             y : 91,  w : ui_side - 12, h : 16 };
+btn_levels    = { x : 4,             y : 110, w : ui_side - 12, h : 16 };
+btn_import    = { x : 4,             y : 129, w : _half,        h : 16 };
+btn_export    = { x : ui_side - 8 - _half, y : 129, w : _half,  h : 16 };
 
 // the LEVELS popup: a box in the middle of the screen listing the saved levels, NEW LEVEL and CLOSE under it
 list_box      = { x : (_gui_w - 200) div 2, y : 14, w : 200, h : 172 };
@@ -203,8 +209,7 @@ lv_confirm    = "";    // row (level name, or "<new>") waiting for a second clic
 lv_confirm_kind = "";  // "delete" or "discard"
 lv_confirm_time = 0;
 lv_rename     = "";    // level being renamed, or ""
-dirty         = false; // unsaved changes, see the top of the Step event
-dirty_time    = 0;
+dirty         = false; // unsaved changes (the * after the level's name), see history_check
 
 // bottom-left: BUILD / EDIT ({ x, y, w, h })
 mode_buttons  = [];
@@ -735,6 +740,117 @@ level_is_dirty = function()
     return level_to_json() != global.editor_saved_json;
 };
 
+// --- undo / redo ---
+// the history is snapshots of the whole level as JSON, kept in globals so a playtest doesn't wipe
+// it. history_base is the level as it was after the last change. history_check (run at the top of
+// the Step event once the mouse is let go, after any input) spots a change by comparing against it,
+// so a whole paint stroke / slider drag / box move is one step. it also keeps the * (dirty) up to date
+history_pending = false; // there's been input since the last check
+
+history_reset = function()
+{
+    global.editor_undo         = [];
+    global.editor_redo         = [];
+    global.editor_history_base = level_to_json();
+    dirty = (global.editor_history_base != global.editor_saved_json);
+};
+
+history_check = function()
+{
+    history_pending = false;
+    var _json = level_to_json();
+    if (_json != global.editor_history_base)
+    {
+        array_push(global.editor_undo, global.editor_history_base);
+        if (array_length(global.editor_undo) > EDITOR_UNDO_MAX) array_delete(global.editor_undo, 0, 1);
+        global.editor_redo         = [];
+        global.editor_history_base = _json;
+    }
+    dirty = (_json != global.editor_saved_json);
+};
+
+// puts the level back to snapshot _json (undo / redo). the selection is dropped, since the pieces
+// it pointed at may be gone or the level a different size
+history_restore = function(_json)
+{
+    level_from_json(_json);
+    global.editor_history_base = _json;
+    sel = array_create(global.editor_cols);
+    for (var _cx = 0; _cx < global.editor_cols; _cx++) sel[_cx] = array_create(global.editor_rows, false);
+    sel_count    = 0;
+    sel_primary  = [-1, -1];
+    box_dragging = false;
+    list_scroll  = clamp(list_scroll, 0, max(0, array_length(global.editor_groups) - list_rows));
+    update_map_layout();
+    dirty = (_json != global.editor_saved_json);
+};
+
+undo = function()
+{
+    history_check(); // anything not recorded yet becomes the step being undone
+    if (array_length(global.editor_undo) == 0) return;
+    array_push(global.editor_redo, global.editor_history_base);
+    history_restore(array_pop(global.editor_undo));
+};
+
+redo = function()
+{
+    history_check(); // a change since the last undo clears the redo list
+    if (array_length(global.editor_redo) == 0) return;
+    array_push(global.editor_undo, global.editor_history_base);
+    history_restore(array_pop(global.editor_redo));
+};
+
+// --- BUILD mode extras ---
+
+// middle click: makes the piece in the cell the brush - its tab, the piece itself and its colours
+eyedrop = function(_cx, _cy)
+{
+    var _i = -1;
+    if (is_start_at(_cx, _cy))
+    {
+        tab = EDITOR_TAB_INTERACT;
+        placing_start = true;
+        _i = array_length(interact_palette) - 1;
+    }
+    else if (is_wall_at(_cx, _cy))
+    {
+        tab = EDITOR_TAB_WALLS;
+        selected = (global.editor_map[_cx][_cy] div sheet_columns) * sheet_columns;
+        for (var i = 0; i < array_length(palette); i++) if (palette[i].tile == selected) _i = i;
+    }
+    else if (is_conveyor_at(_cx, _cy))
+    {
+        tab = EDITOR_TAB_INTERACT;
+        placing_start = false;
+        conveyor_dir  = global.editor_interact[_cx][_cy];
+        _i = conveyor_dir;
+    }
+    else if (is_deco_at(_cx, _cy))
+    {
+        tab = EDITOR_TAB_DECO;
+        deco_pick = global.editor_deco[_cx][_cy];
+        _i = deco_pick;
+    }
+    else return;
+
+    if (!is_start_at(_cx, _cy)) global.editor_colors = copy_colors(cell_colors_at(_cx, _cy));
+    if (_i >= 0) palette_page = _i div slots_per_page;
+};
+
+// deletes every selected piece (Delete / Backspace in EDIT mode)
+delete_selection = function()
+{
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
+    {
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
+        {
+            if (sel[_cx][_cy]) erase_cell(_cx, _cy);
+        }
+    }
+    select_clear();
+};
+
 // the level was just swapped for another one (opened, imported or new): start the selection,
 // group list and scrolling over
 level_swapped = function()
@@ -748,8 +864,8 @@ level_swapped = function()
     list_scroll  = 0;
     scroll_x     = 0;
     scroll_y     = 0;
-    dirty_time   = 0; // re-check the * straight away
     update_map_layout();
+    history_reset(); // undo doesn't reach back into the previous level
 };
 
 // SAVE: as the level's name in the saved levels list
@@ -846,7 +962,7 @@ levels_delete = function(_name)
     }
     lv_confirm = "";
     file_delete(level_path(_name));
-    if (_name == global.editor_level_name) { global.editor_saved_json = ""; dirty_time = 0; }
+    if (_name == global.editor_level_name) { global.editor_saved_json = ""; dirty = true; }
     if (level_get_last() == _name) level_set_last("");
     lv_names  = level_list();
     lv_scroll = clamp(lv_scroll, 0, max(0, array_length(lv_names) - lv_rows));
@@ -1008,3 +1124,7 @@ set_wall = function(_cx, _cy, _tile)
     autotile_cell(_cx, _cy - 1);
     autotile_cell(_cx, _cy + 1);
 };
+
+// undo history: kept across playtests, started fresh the first time in the editor this session
+if (!variable_global_exists("editor_undo")) history_reset();
+else dirty = (global.editor_history_base != global.editor_saved_json);
