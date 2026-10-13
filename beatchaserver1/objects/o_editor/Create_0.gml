@@ -1,10 +1,11 @@
 // --- level editor ---
 // shortcuts: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo / redo, Ctrl+S saves, 1-9 pick from the palette
-// page, middle click picks up the piece under the mouse (and its colours) as the brush, Delete /
+// page, hold the middle mouse button and drag to pan around, middle click (no drag) picks up the
+// piece under the mouse (and its colours) as the brush, Delete /
 // Backspace deletes the selection, R rotates, Q / E switch tabs, Z switches mode, P plays.
 // laid out like Geometry Dash's editor: the map sits in the middle (black around it) and scrolls
-// (mouse wheel / W S / the arrow keys up and down; shift + wheel / A D / left right sideways, once
-// it's resized wider than the screen). the W / H arrows top right resize it (BUILD mode). round
+// (mouse wheel / W S / the arrow keys up and down, shift + wheel / A D / left right sideways, or
+// drag with the middle mouse button held - the camera can go a little past the map's edges). the W / H arrows top right resize it (BUILD mode). round
 // BACK and PLAY buttons on its left, the edit panel (SELECT mode) on its right with the BEAT picker
 // (ALL, then < 1..4 >) under it. along the bottom: the BUILD / EDIT mode buttons (Z switches), then
 // the palette with its WALLS / INTERACT / DECO tabs on top (Q / E cycle, arrows page through it).
@@ -214,6 +215,12 @@ lv_confirm_time = 0;
 lv_rename     = "";    // level being renamed, or ""
 dirty         = false; // unsaved changes (the * after the level's name), see history_check
 
+// middle mouse: drag to pan the camera, or click without dragging to eyedrop (see the Step event)
+pan_active    = false;
+pan_moved     = false; // dragged far enough to count as panning rather than a click
+pan_start     = [0, 0]; // mouse position when the button went down
+pan_scroll    = [0, 0]; // scroll_x / scroll_y then
+
 // bottom-left: BUILD / EDIT ({ x, y, w, h })
 mode_buttons  = [];
 var _mode_order = [EDITOR_MODE_PLACE, EDITOR_MODE_SELECT];
@@ -293,17 +300,22 @@ draw_interact   = level_draw_interact;
 
 copy_colors = level_copy_colors;
 
-// where the map is on screen: centred if it fits across, otherwise scrolled by scroll_x. call
-// after the level is resized
+// where the map is on screen (map_x, and -scroll_y down the screen), clamping the camera. call
+// after the level is resized or the camera moves
 update_map_layout = function()
 {
     var _gui_w = display_get_gui_width();
     map_width  = global.editor_cols * EDITOR_TILE_SIZE;
     map_height = global.editor_rows * EDITOR_TILE_SIZE;
-    // a wide map can scroll until its edges clear the side panels
-    scroll_x   = clamp(scroll_x, 0, max(0, map_width - _gui_w + 2 * ui_side));
-    scroll_y   = clamp(scroll_y, 0, max(0, map_height - map_view_h));
-    map_x      = (map_width <= _gui_w - 2 * ui_side) ? (_gui_w - map_width) div 2 : ui_side - round(scroll_x);
+
+    // scroll 0, 0: the map's top centred (or its left edge against the left panel if it's too wide).
+    // the camera's free to go past the map's edges (middle-drag, wheel, WASD), as long as at least
+    // EDITOR_PAN_MARGIN px of it stays on screen between the side panels / above the tabs
+    var _base_x = (map_width <= _gui_w - 2 * ui_side) ? (_gui_w - map_width) div 2 : ui_side;
+    var _m      = EDITOR_PAN_MARGIN;
+    scroll_x   = clamp(scroll_x, _base_x - (panel_x - 4) + _m, _base_x + map_width - ui_side - _m);
+    scroll_y   = clamp(scroll_y, _m - map_view_h, map_height - _m);
+    map_x      = _base_x - round(scroll_x);
 };
 update_map_layout();
 

@@ -193,6 +193,39 @@ if (_wasd_moves)
 }
 scroll_x += _scroll_x;
 scroll_y += _scroll;
+// --- middle mouse: drag to pan, or a click without dragging eyedrops (below, once the hovered cell
+// is known). the map moves with the mouse 1:1 ---
+var _middle_click = false;
+if (mouse_check_button_pressed(mb_middle))
+{
+    pan_active = true;
+    pan_moved  = false;
+    pan_start  = [_mx, _my];
+    pan_scroll = [scroll_x, scroll_y];
+}
+if (pan_active)
+{
+    if (mouse_check_button(mb_middle))
+    {
+        if (!pan_moved && point_distance(_mx, _my, pan_start[0], pan_start[1]) > EDITOR_PAN_CLICK_SLOP)
+        {
+            pan_moved = true;
+            window_set_cursor(cr_size_all);
+        }
+        if (pan_moved)
+        {
+            scroll_x = pan_scroll[0] - (_mx - pan_start[0]);
+            scroll_y = pan_scroll[1] - (_my - pan_start[1]);
+        }
+    }
+    else
+    {
+        _middle_click = !pan_moved;
+        if (pan_moved) window_set_cursor(cr_default);
+        pan_active = false;
+    }
+}
+
 update_map_layout(); // clamps both
 
 // --- map ---
@@ -203,7 +236,7 @@ var _cx = clamp(floor((_mx - map_x) / EDITOR_TILE_SIZE), 0, global.editor_cols -
 var _cy = clamp(floor((_my + round(scroll_y)) / EDITOR_TILE_SIZE), 0, global.editor_rows - 1);
 // the map runs behind the side panels, but not under the buttons on them
 var _over_ui  = (_mx >= panel_x - 4) || (_mx < ui_side - 4 && _my < btn_export.y + btn_export.h + 2);
-var _over_map = (_mx >= map_x && _mx < map_x + map_width && _my >= 0 && _my < min(map_view_h, map_height - round(scroll_y))
+var _over_map = (_mx >= map_x && _mx < map_x + map_width && _my >= max(0, -round(scroll_y)) && _my < min(map_view_h, map_height - round(scroll_y))
                  && !_over_ui && dragging_slider < 0);
 
 if (_over_map && !is_border_cell(_cx, _cy))
@@ -230,7 +263,7 @@ if (mode == EDITOR_MODE_PLACE)
             }
         }
         if (mouse_check_button(mb_right)) erase_cell(_cx, _cy);
-        if (mouse_check_button_pressed(mb_middle)) eyedrop(_cx, _cy);
+        if (_middle_click) eyedrop(_cx, _cy);
     }
 }
 else

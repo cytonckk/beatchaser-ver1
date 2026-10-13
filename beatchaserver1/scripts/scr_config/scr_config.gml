@@ -251,6 +251,8 @@ function ease_out_elastic(t)
 #macro EDITOR_BORDER_COL_LEFT         8 // repeated down the left side
 #macro EDITOR_WALL_TILE_ROWS [4, 5]
 #macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
+#macro EDITOR_PAN_MARGIN 48           // the camera can go past the map's edges, but keeps at least this many px of it on screen
+#macro EDITOR_PAN_CLICK_SLOP 3        // px the middle mouse can move and still count as a click (eyedrop) rather than a drag (pan)
 #macro EDITOR_MODE_PLACE  0           // editor modes (see o_editor), Z switches between them
 #macro EDITOR_MODE_SELECT 1
 #macro EDITOR_MODE_COUNT  2
