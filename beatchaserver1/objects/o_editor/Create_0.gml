@@ -1,25 +1,38 @@
 // --- level editor ---
-// left side: the map, scrolls vertically. right side: the palette (WALLS / INTERACT / DECO tabs, Q / E
-// to cycle), the mode buttons,
-// then the colour picker (click a swatch, drag its R/G/B sliders - the tiles are recoloured by
-// sh_tile_recolor). mouse wheel / W S (or the arrow keys) scrolls, Z switches mode, ESC goes back to the menu.
-// PLAY (or P) plays the level in rm_playtest from the START tile (INTERACT tab), ESC there comes back.
+// shortcuts: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo / redo, Ctrl+S saves, 1-9 pick from the palette
+// page, hold the middle mouse button and drag to pan around, middle click (no drag) picks up the
+// piece under the mouse (and its colours) as the brush, Delete /
+// Backspace deletes the selection, R rotates, Q / E switch tabs, Z switches mode, P plays.
+// laid out like Geometry Dash's editor: the map sits in the middle (black around it) and scrolls
+// (mouse wheel / W S / the arrow keys up and down, shift + wheel / A D / left right sideways, or
+// drag with the middle mouse button held - the camera can go a little past the map's edges). the W / H arrows top right resize it (BUILD mode). round
+// BACK and PLAY buttons on its left, the edit panel (SELECT mode) on its right with the BEAT picker
+// (ALL, then < 1..4 >) under it. along the bottom: the BUILD / EDIT mode buttons (Z switches), then
+// the palette with its WALLS / INTERACT / DECO tabs on top (Q / E cycle, arrows page through it).
+// in EDIT mode the colour picker takes the palette's place (click a swatch, drag its R/G/B
+// sliders - the tiles are recoloured by sh_tile_recolor).
+// ESC (or BACK) goes back to the menu. PLAY (or P) plays the level in rm_playtest from the START
+// tile (INTERACT tab), ESC there comes back. under PLAY: SAVE (as the level's name, shown top
+// middle), LEVELS (the saved levels: click one to open it, RENAME / X (twice) on its row to rename /
+// delete it, NEW LEVEL for an empty one; the last one is reopened when the game next starts),
+// IMPORT and EXPORT (a level file anywhere, through a file dialog).
 //
-// a cell holds one piece - a wall, an interactable (conveyor belt or the START tile) or a decoration - or nothing.
+// a cell holds one piece - a wall, an interactable (conveyor belt, spike, door, key, crate or the START tile)
+// or a decoration - or nothing.
 // placing a piece replaces whatever was there.
 // every piece has its own outline/base 1/base 2/base 3 colours - one set for each of the 4 beats
-// of the measure, which the playtest swaps between on the beat. the BEAT buttons next to the
-// colour swatches pick which beat's colours the picker edits (and the map shows); ALL edits every
+// of the measure, which the playtest swaps between on the beat. the BEAT picker (right panel)
+// picks which beat's colours the picker edits (and the map shows); ALL edits every
 // beat at once. two modes:
-//   PLACE  - left mouse paints whatever the open palette tab has picked, right mouse (or
+//   PLACE  (BUILD)  - left mouse paints whatever the open palette tab has picked, right mouse (or
 //            ctrl + left, the macOS trackpad right-click) erases.
-//            new pieces get the picker's colours. R rotates the conveyor brush
-//   SELECT - (as below, for walls and conveyors alike). R rotates the selected conveyors
+//            new pieces get the brush colours. R rotates the conveyor brush
+//   SELECT (EDIT) - (as below, for walls and conveyors alike). R rotates the selected conveyors
 //            left click / drag a box to select walls (shift adds to the selection), right click
 //            clears it. WASD moves the selected walls one cell (only if every one of them lands on
-//            an empty cell or a cell another selected wall is leaving). the picker then edits the selected walls' colours. the group list at the
-//            bottom of the panel works like "save to playlist": tick a group to move the selection
-//            into it, untick to take it back out, "+ New group" makes one. double-click a group's
+//            an empty cell or a cell another selected wall is leaving). the picker then edits the selected walls' colours. the group list in
+//            the edit panel works like "save to playlist": tick a group to move the selection
+//            into it, untick to take it back out, NEW GROUP makes one. double-click a group's
 //            name to rename it. grouped walls share one set of colours (clicking any member selects
 //            the whole group). UNGROUP turns the selection back into individuals.
 // see the EDITOR_* macros in scr_config.gml.
@@ -28,47 +41,36 @@
 gpu_set_texfilter(false);
 
 // same as o_music: GUI layer matches the game view so it scales to the window the same way.
-// rm_editor's view is 400x225 so there's room for the palette next to the 256px wide map
+// rm_editor's view is 400x225 so there's room for the panels around a default-sized (256px wide) map
 display_set_gui_size(camera_get_view_width(view_camera[0]), camera_get_view_height(view_camera[0]));
 
 // tiles are stored as an index into the sheet: (row - 1) * sheet_columns + (column - 1), or -1 for empty.
 // for walls that index is the auto-tiled piece, so the row says which wall style it is
 sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
 
-// the map lives in a global so it survives leaving the editor and coming back (for this session only)
-if (!variable_global_exists("editor_map"))
+// the level being edited lives in globals (global.editor_map etc, see level_new in scr_level.gml) so
+// it survives going to the playtest and back. the first time in the editor this session it reopens
+// the last level saved / opened (see the LEVELS list), or starts a new one
+if (!variable_global_exists("editor_cols"))
 {
-    global.editor_map = array_create(EDITOR_MAP_COLUMNS);
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    // SAVE used to write a single file - turn it into a level in the list
+    if (file_exists(EDITOR_OLD_SAVE_FILE) && !file_exists(level_path("Level 1")))
     {
-        global.editor_map[_cx] = array_create(EDITOR_MAP_ROWS, -1);
+        if (!directory_exists(EDITOR_LEVELS_DIR)) directory_create(EDITOR_LEVELS_DIR);
+        if (file_rename(EDITOR_OLD_SAVE_FILE, level_path("Level 1")) && level_get_last() == "") level_set_last("Level 1");
     }
-}
 
-// interactables layer: conveyor direction (0 right, 1 up, 2 left, 3 down) per cell, or -1
-if (!variable_global_exists("editor_interact"))
-{
-    global.editor_interact = array_create(EDITOR_MAP_COLUMNS);
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    var _last = level_get_last();
+    if (_last != "" && level_load_file(level_path(_last)) == "")
     {
-        global.editor_interact[_cx] = array_create(EDITOR_MAP_ROWS, -1);
+        global.editor_level_name = _last;
     }
-}
-
-// decorations layer: index into EDITOR_DECO_TILES per cell, or -1
-if (!variable_global_exists("editor_deco"))
-{
-    global.editor_deco = array_create(EDITOR_MAP_COLUMNS);
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    else
     {
-        global.editor_deco[_cx] = array_create(EDITOR_MAP_ROWS, -1);
+        level_new();
+        global.editor_level_name = level_free_name();
     }
-}
-
-// the START tile: [cx, cy] of the one cell the player spawns on in the playtest, or -1 if not placed
-if (!variable_global_exists("editor_start"))
-{
-    global.editor_start = -1;
+    global.editor_saved_json = level_to_json(); // what's on disk, to spot unsaved changes
 }
 
 interact_columns = sprite_get_width(EDITOR_INTERACT_TILESET) div EDITOR_TILE_SIZE;
@@ -76,25 +78,28 @@ interact_columns = sprite_get_width(EDITOR_INTERACT_TILESET) div EDITOR_TILE_SIZ
 // which palette tab is open - it's also what PLACE mode paints
 tab = EDITOR_TAB_WALLS;
 
-// INTERACT palette: all four conveyor directions side by side, then the START tile (dir -1).
-// conveyor_dir is the brush direction, placing_start is true when the START tile is picked instead
-conveyor_dir  = 0;
+// each tab's palette is a list of items, laid out in the bottom bar's slots in order (see slot_x)
+
+// INTERACT palette: all four conveyor directions, the spike, door, key and crate (EDITOR_PIECE_*),
+// then the START tile (dir -1). each item's dir is the piece it places, in palette order, so an
+// item's index is also its piece. interact_pick is the brush (a piece), placing_start is true when
+// the START tile is picked instead
+interact_pick = 0;
 placing_start = false;
 interact_palette = [];
-for (var _dir = 0; _dir < 4; _dir++)
+for (var _dir = 0; _dir <= EDITOR_PIECE_CRATE; _dir++)
 {
-    array_push(interact_palette, { dir : _dir, px : _dir, py : 0 });
+    array_push(interact_palette, { dir : _dir });
 }
-array_push(interact_palette, { dir : -1, px : 4, py : 0 });
+array_push(interact_palette, { dir : -1 });
 
-// DECO palette: every tile in EDITOR_DECO_TILES, wrapped every EDITOR_DECO_PALETTE_COLUMNS.
-// deco_pick is the brush (an index into EDITOR_DECO_TILES)
+// DECO palette: every tile in EDITOR_DECO_TILES. deco_pick is the brush (an index into EDITOR_DECO_TILES)
 deco_list    = EDITOR_DECO_TILES;
 deco_pick    = 0;
 deco_palette = [];
 for (var i = 0; i < array_length(deco_list); i++)
 {
-    array_push(deco_palette, { deco : i, px : i mod EDITOR_DECO_PALETTE_COLUMNS, py : i div EDITOR_DECO_PALETTE_COLUMNS });
+    array_push(deco_palette, { deco : i });
 }
 
 // palette: one entry per wall style, shown as its standalone piece (column 1). since walls
@@ -104,43 +109,57 @@ var _wall_rows = EDITOR_WALL_TILE_ROWS;
 
 for (var i = 0; i < array_length(_wall_rows); i++)
 {
-    array_push(palette, {
-        tile : (_wall_rows[i] - 1) * sheet_columns,
-        px   : i,
-        py   : 0,
-    });
+    array_push(palette, { tile : (_wall_rows[i] - 1) * sheet_columns });
 }
 
-// colours are colour sets: one [outline, base 1, base 2, base 3] per beat (see scr_level.gml).
-// all of this is kept for the session like the map:
-//   editor_colors      - the brush: what newly placed walls start with (edited in PLACE mode)
-//   editor_cell_colors - each wall's own colours, or -1 for empty cells
-//   editor_cell_group  - index into editor_groups if the wall is in a group, else -1. a grouped
-//                        wall uses its group's colours instead of its own
-//   editor_groups      - one { name, colors } struct per group
-if (!variable_global_exists("editor_colors"))
+// the open tab's item list
+palette_items = function()
 {
-    global.editor_colors = level_default_colors();
-}
-if (!variable_global_exists("editor_cell_colors"))
-{
-    global.editor_cell_colors = array_create(EDITOR_MAP_COLUMNS);
-    global.editor_cell_group  = array_create(EDITOR_MAP_COLUMNS);
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    switch (tab)
     {
-        global.editor_cell_colors[_cx] = array_create(EDITOR_MAP_ROWS, -1);
-        global.editor_cell_group[_cx]  = array_create(EDITOR_MAP_ROWS, -1);
+        case EDITOR_TAB_WALLS:    return palette;
+        case EDITOR_TAB_INTERACT: return interact_palette;
+        default:                  return deco_palette;
     }
-    global.editor_groups = [];
-}
+};
+
+// true if item _i of the open tab is the brush
+palette_is_picked = function(_i)
+{
+    switch (tab)
+    {
+        case EDITOR_TAB_WALLS:    return palette[_i].tile == selected;
+        case EDITOR_TAB_INTERACT: return (interact_palette[_i].dir < 0) ? placing_start : (!placing_start && interact_palette[_i].dir == interact_pick);
+        default:                  return deco_palette[_i].deco == deco_pick;
+    }
+};
+
+// makes item _i of the open tab the brush
+palette_pick = function(_i)
+{
+    switch (tab)
+    {
+        case EDITOR_TAB_WALLS: selected = palette[_i].tile; break;
+        case EDITOR_TAB_INTERACT:
+            var _dir = interact_palette[_i].dir;
+            placing_start = (_dir < 0);
+            if (!placing_start) interact_pick = _dir;
+            break;
+        default: deco_pick = deco_palette[_i].deco; break;
+    }
+};
+
+// colours are colour sets: one [outline, base 1, base 2, base 3] per beat (see scr_level.gml).
+// global.editor_colors is the brush, global.editor_cell_colors each piece's own, and grouped pieces
+// use their group's (global.editor_groups) instead
 
 // PLACE or SELECT (see the top of this file)
 mode = EDITOR_MODE_PLACE;
 
 // selection (SELECT mode): sel[cx][cy] is true for selected walls. sel_primary is the wall whose
 // colours the picker shows when several are selected
-sel = array_create(EDITOR_MAP_COLUMNS);
-for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++) sel[_cx] = array_create(EDITOR_MAP_ROWS, false);
+sel = array_create(global.editor_cols);
+for (var _cx = 0; _cx < global.editor_cols; _cx++) sel[_cx] = array_create(global.editor_rows, false);
 sel_count   = 0;
 sel_primary = [-1, -1];
 box_dragging = false; // true while dragging out a selection box
@@ -154,48 +173,124 @@ box_end      = [0, 0];
 stroke = 0;
 
 selected = palette[0].tile;
-scroll_y = variable_global_exists("editor_scroll_y") ? global.editor_scroll_y : 0; // kept across playtests
+scroll_x = variable_global_exists("editor_scroll_x") ? global.editor_scroll_x : 0; // kept across playtests
+scroll_y = variable_global_exists("editor_scroll_y") ? global.editor_scroll_y : 0;
 
 // a short message shown at the bottom of the map (e.g. PLAY with no START tile)
 message      = "";
 message_time = 0;
 
-// screen layout (GUI px)
-map_width     = EDITOR_MAP_COLUMNS * EDITOR_TILE_SIZE;
-map_height    = EDITOR_MAP_ROWS * EDITOR_TILE_SIZE;
-palette_x     = map_width + 8;
-palette_y     = 12;
-panel_right   = display_get_gui_width() - 6; // right edge of the panel's contents
+// --- screen layout (GUI px), Geometry Dash style ---
+var _gui_w = display_get_gui_width();
+var _gui_h = display_get_gui_height();
 
-// tab buttons, above the palette
-tab_spacing     = 40;
+// bottom bar: mode buttons | palette / colour picker | ROTATE + COLOR. the palette tabs sit on top of it
+bar_top       = _gui_h - (EDITOR_PALETTE_ROWS * 20 + 5);
+tab_y         = bar_top - 12;
 
-// mode buttons, under the palette (text buttons, see button_hit)
-mode_y          = palette_y + EDITOR_PALETTE_ROWS * EDITOR_TILE_SIZE + 4;
-button_spacing  = 40;
-play_x          = panel_right - string_width("PLAY") * EDITOR_UI_TEXT_SCALE; // PLAY, right-aligned on the same row
+// the panels either side of the screen are as wide as the space a default-sized map leaves. the
+// map goes behind them, everything outside its border is black (see update_map_layout)
+ui_side       = (_gui_w - EDITOR_MAP_COLUMNS * EDITOR_TILE_SIZE) div 2;
+map_view_h    = tab_y; // how much of the map shows at once
 
-// colour picker, under those
-swatch_y        = mode_y + 14;
-swatch_size     = 10;
-swatch_spacing  = 16;
+// left: round BACK and PLAY buttons ([centre x, centre y, radius])
+btn_back      = [ui_side div 2, 16, 11];
+btn_play      = [ui_side div 2, 46, 13];
+
+// under them: UNDO | REDO, SAVE, LEVELS, IMPORT | EXPORT
+var _half     = (ui_side - 14) div 2;
+btn_undo      = { x : 4,             y : 72,  w : _half,        h : 16 };
+btn_redo      = { x : ui_side - 8 - _half, y : 72, w : _half,   h : 16 };
+btn_save      = { x : 4,             y : 91,  w : ui_side - 12, h : 16 };
+btn_levels    = { x : 4,             y : 110, w : ui_side - 12, h : 16 };
+btn_import    = { x : 4,             y : 129, w : _half,        h : 16 };
+btn_export    = { x : ui_side - 8 - _half, y : 129, w : _half,  h : 16 };
+
+// the LEVELS popup: a box in the middle of the screen listing the saved levels, NEW LEVEL and CLOSE under it
+list_box      = { x : (_gui_w - 200) div 2, y : 14, w : 200, h : 172 };
+lv_row_h      = 12;
+lv_list_y     = list_box.y + 18;
+lv_rows       = 10;
+btn_new_level = { x : list_box.x + 8,                  y : list_box.y + list_box.h - 22, w : 88, h : 16 };
+btn_close     = { x : list_box.x + list_box.w - 96,    y : list_box.y + list_box.h - 22, w : 88, h : 16 };
+lv_open       = false; // the popup is showing
+lv_names      = [];    // the saved levels, refreshed whenever it opens
+lv_scroll     = 0;
+lv_confirm    = "";    // row (level name, or "<new>") waiting for a second click: delete it / discard unsaved changes
+lv_confirm_kind = "";  // "delete" or "discard"
+lv_confirm_time = 0;
+lv_rename     = "";    // level being renamed, or ""
+dirty         = false; // unsaved changes (the * after the level's name), see history_check
+
+// middle mouse: drag to pan the camera, or click without dragging to eyedrop (see the Step event)
+pan_active    = false;
+pan_moved     = false; // dragged far enough to count as panning rather than a click
+pan_start     = [0, 0]; // mouse position when the button went down
+pan_scroll    = [0, 0]; // scroll_x / scroll_y then
+
+// bottom-left: BUILD / EDIT ({ x, y, w, h })
+mode_buttons  = [];
+var _mode_order = [EDITOR_MODE_PLACE, EDITOR_MODE_SELECT];
+for (var i = 0; i < array_length(_mode_order); i++)
+{
+    array_push(mode_buttons, { mode : _mode_order[i], x : 4, y : bar_top + 5 + i * 30, w : ui_side - 12, h : 28 });
+}
+
+// bottom-centre: the palette, in pages of slot_columns x EDITOR_PALETTE_ROWS slots, with page arrows either side
+area_left     = ui_side + 12;           // palette / colour picker area, between the page arrows
+area_right    = _gui_w - 16;          // runs to the right edge, past the panel above it
+slot_pitch    = 20;
+slot_size     = 18;
+slot_columns  = (area_right - area_left + 2) div slot_pitch;
+slots_x       = area_left + (area_right - area_left - (slot_columns * slot_pitch - 2)) div 2;
+slots_y       = bar_top + 5; // a gap under the tabs so the picked slot's outline doesn't touch them
+slots_per_page = slot_columns * EDITOR_PALETTE_ROWS;
+tab_w         = (slot_columns * slot_pitch + 1) div EDITOR_TAB_COUNT; // the tabs span the slots
+palette_page  = 0;
+page_prev     = { x : ui_side,    y : slots_y + 16, w : 10, h : 24 };
+page_next     = { x : area_right + 2, y : slots_y + 16, w : 10, h : 24 };
+
+// the right panel, above the bottom bar
+panel_x       = _gui_w - ui_side + 8;
+panel_w       = _gui_w - 4 - panel_x;
+panel_right   = panel_x + panel_w;
+
+// colour picker, in the palette's place
+swatch_x        = area_left + 6;
+swatch_y        = slots_y + 4;
+swatch_size     = 14;
+swatch_spacing  = 22;
 selected_color  = 0;  // which colour slot (outline / base 1-3) the sliders are editing
-edit_beat       = -1; // which beat's colours the picker edits (0-based), or -1 for ALL of them
-beats_x         = palette_x + 70; // BEAT buttons (ALL 1 2 3 4), right of the swatches
-beats_spacing   = 10;
-slider_x        = palette_x + 8;
-slider_y        = swatch_y + 24; // R, then G and B below it
-slider_spacing  = 9;
+btn_reset       = { x : swatch_x, y : swatch_y + 34, w : 40, h : 14 };
+slider_x        = area_right - 104;
+slider_y        = swatch_y + 4; // R, then G and B below it
+slider_spacing  = 14;
 slider_width    = 100;
-slider_height   = 5;
+slider_height   = 6;
 dragging_slider = -1;  // 0/1/2 = R/G/B while the mouse is held on one
-reset_y         = slider_y + 26;
 
-// group list (SELECT mode), fills the rest of the panel: one row per group, then "+ New group"
-groups_y        = reset_y + 12; // "GROUPS" header + UNGROUP button
+// right of the map: the BEAT picker (ALL, then < 1..4 >), at the bottom of the panel in every mode
+edit_beat       = -1; // which beat's colours the picker edits (0-based), or -1 for ALL of them
+beat_y          = tab_y - 18;
+btn_beat_all    = { x : panel_x,      y : beat_y, w : 18, h : 14 };
+btn_beat_prev   = { x : panel_x + 22, y : beat_y, w : 9,  h : 14 };
+btn_beat_next   = { x : panel_right - 9, y : beat_y, w : 9, h : 14 };
+
+// level size (BUILD mode), at the top of the right panel: W < n > and H < n >
+size_y          = 4;
+btn_cols_less   = { x : panel_x + 12,     y : size_y + 10, w : 9, h : 12 };
+btn_cols_more   = { x : panel_right - 9,  y : size_y + 10, w : 9, h : 12 };
+btn_rows_less   = { x : panel_x + 12,     y : size_y + 26, w : 9, h : 12 };
+btn_rows_more   = { x : panel_right - 9,  y : size_y + 26, w : 9, h : 12 };
+
+// edit panel (SELECT mode), above the BEAT picker: DESELECT / UNGROUP / NEW GROUP, then the group list
+btn_deselect    = { x : panel_x, y : 4,  w : panel_w, h : 14 };
+btn_ungroup     = { x : panel_x, y : 20, w : panel_w, h : 14 };
+btn_new_group   = { x : panel_x, y : 36, w : panel_w, h : 14 };
+groups_y        = 54;            // "GROUPS" header
 list_y          = groups_y + 10; // first group row
 list_row_h      = 10;
-list_rows       = (display_get_gui_height() - list_y - list_row_h - 2) div list_row_h; // group rows visible at once
+list_rows       = (beat_y - 14 - list_y) div list_row_h; // group rows visible at once
 list_scroll     = 0;   // index of the first group row shown
 
 hover_cx = -1;
@@ -208,20 +303,82 @@ is_border_cell  = level_is_border;
 border_tile_at  = level_border_tile;
 draw_sheet_tile = level_draw_wall;
 draw_deco       = level_draw_deco;
-draw_conveyor   = level_draw_conveyor;
+draw_interact   = level_draw_interact;
 
 copy_colors = level_copy_colors;
+
+// where the map is on screen (map_x, and -scroll_y down the screen), clamping the camera. call
+// after the level is resized or the camera moves
+update_map_layout = function()
+{
+    var _gui_w = display_get_gui_width();
+    map_width  = global.editor_cols * EDITOR_TILE_SIZE;
+    map_height = global.editor_rows * EDITOR_TILE_SIZE;
+
+    // scroll 0, 0: the map's top centred (or its left edge against the left panel if it's too wide).
+    // the camera's free to go past the map's edges (middle-drag, wheel, WASD), as long as at least
+    // EDITOR_PAN_MARGIN px of it stays on screen between the side panels / above the tabs
+    var _base_x = (map_width <= _gui_w - 2 * ui_side) ? (_gui_w - map_width) div 2 : ui_side;
+    var _m      = EDITOR_PAN_MARGIN;
+    scroll_x   = clamp(scroll_x, _base_x - (panel_x - 4) + _m, _base_x + map_width - ui_side - _m);
+    scroll_y   = clamp(scroll_y, _m - map_view_h, map_height - _m);
+    map_x      = _base_x - round(scroll_x);
+};
+update_map_layout();
+
+// makes the level _cols x _rows cells (border included), keeping the top-left corner where it is.
+// pieces that end up outside the new size or on its border are dropped, as is the START tile
+resize_level = function(_cols, _rows)
+{
+    _cols = clamp(_cols, EDITOR_MAP_MIN_SIZE, EDITOR_MAP_MAX_COLUMNS);
+    _rows = clamp(_rows, EDITOR_MAP_MIN_SIZE, EDITOR_MAP_MAX_ROWS);
+    if (_cols == global.editor_cols && _rows == global.editor_rows) return;
+
+    var _old_cols = global.editor_cols;
+    var _old_rows = global.editor_rows;
+    var _layers   = ["editor_map", "editor_interact", "editor_deco", "editor_cell_colors", "editor_cell_group"];
+
+    for (var i = 0; i < array_length(_layers); i++)
+    {
+        var _old = variable_global_get(_layers[i]);
+        var _new = array_create(_cols);
+        for (var _cx = 0; _cx < _cols; _cx++)
+        {
+            _new[_cx] = array_create(_rows, -1);
+            if (_cx == 0 || _cx >= _cols - 1 || _cx >= _old_cols - 1) continue;
+            for (var _cy = 1; _cy < min(_rows - 1, _old_rows - 1); _cy++) _new[_cx][_cy] = _old[_cx][_cy];
+        }
+        variable_global_set(_layers[i], _new);
+    }
+
+    global.editor_cols = _cols;
+    global.editor_rows = _rows;
+
+    if (is_array(global.editor_start) && (level_is_border(global.editor_start[0], global.editor_start[1])
+        || global.editor_start[0] >= _cols || global.editor_start[1] >= _rows))
+    {
+        global.editor_start = -1;
+    }
+
+    // the selection grid has to match the new size, so start it over
+    sel = array_create(_cols);
+    for (var _cx = 0; _cx < _cols; _cx++) sel[_cx] = array_create(_rows, false);
+    sel_count    = 0;
+    sel_primary  = [-1, -1];
+    box_dragging = false;
+
+    // walls along the old edge may have lost neighbours
+    for (var _cx = 0; _cx < _cols; _cx++)
+    {
+        for (var _cy = 0; _cy < _rows; _cy++) autotile_cell(_cx, _cy);
+    }
+    update_map_layout();
+};
 
 // the beat the map and picker show: the one being edited, or beat 1 while editing ALL
 view_beat = function()
 {
     return max(edit_beat, 0);
-};
-
-// x of BEAT button _i: 0 is ALL, 1..BEATS_PER_MEASURE are the beats
-beat_button_x = function(_i)
-{
-    return (_i == 0) ? beats_x : beats_x + 8 + _i * beats_spacing;
 };
 
 // what the colour picker shows and edits: the brush in PLACE mode, the primary selected wall in
@@ -240,9 +397,9 @@ picker_set = function(_slot, _color)
 {
     if (mode == EDITOR_MODE_PLACE) { set_beat_color(global.editor_colors, _slot, _color); return; }
 
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (!sel[_cx][_cy]) continue;
             var _group = global.editor_cell_group[_cx][_cy];
@@ -257,6 +414,12 @@ picker_set = function(_slot, _color)
             }
         }
     }
+};
+
+// true while the bottom bar shows the colour picker instead of the palette (EDIT mode)
+colors_open = function()
+{
+    return mode == EDITOR_MODE_SELECT;
 };
 
 // sets slot _slot of colour set _set to _color on the edited beat, or on every beat for ALL
@@ -275,9 +438,9 @@ set_beat_color = function(_set, _slot, _color)
 // --- selection (SELECT mode) ---
 select_clear = function()
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++) sel[_cx][_cy] = false;
+        for (var _cy = 0; _cy < global.editor_rows; _cy++) sel[_cx][_cy] = false;
     }
     sel_count   = 0;
     sel_primary = [-1, -1];
@@ -301,9 +464,9 @@ select_cell_remove = function(_cx, _cy)
     if (sel_primary[0] == _cx && sel_primary[1] == _cy)
     {
         sel_primary = [-1, -1];
-        for (var _x = 0; _x < EDITOR_MAP_COLUMNS && sel_primary[0] < 0; _x++)
+        for (var _x = 0; _x < global.editor_cols && sel_primary[0] < 0; _x++)
         {
-            for (var _y = 0; _y < EDITOR_MAP_ROWS; _y++)
+            for (var _y = 0; _y < global.editor_rows; _y++)
             {
                 if (sel[_x][_y]) { sel_primary = [_x, _y]; break; }
             }
@@ -313,9 +476,9 @@ select_cell_remove = function(_cx, _cy)
 
 select_group = function(_group)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (global.editor_cell_group[_cx][_cy] == _group) select_cell(_cx, _cy);
         }
@@ -330,15 +493,15 @@ move_selection = function(_dx, _dy)
     if (sel_count <= 0) return false;
 
     var _moving = [];
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (!sel[_cx][_cy]) continue;
 
             var _tx = _cx + _dx;
             var _ty = _cy + _dy;
-            if (_tx < 0 || _ty < 0 || _tx >= EDITOR_MAP_COLUMNS || _ty >= EDITOR_MAP_ROWS) return false;
+            if (_tx < 0 || _ty < 0 || _tx >= global.editor_cols || _ty >= global.editor_rows) return false;
             if (is_border_cell(_tx, _ty)) return false;
             if (is_filled_at(_tx, _ty) && !sel[_tx][_ty]) return false;
             if (is_start_at(_tx, _ty)) return false;
@@ -381,9 +544,9 @@ move_selection = function(_dx, _dy)
     sel_primary = [sel_primary[0] + _dx, sel_primary[1] + _dy];
 
     // connections changed both where the walls left and where they landed - just re-tile everything
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++) autotile_cell(_cx, _cy);
+        for (var _cy = 0; _cy < global.editor_rows; _cy++) autotile_cell(_cx, _cy);
     }
     return true;
 };
@@ -392,9 +555,9 @@ move_selection = function(_dx, _dy)
 group_membership = function(_group)
 {
     var _in = 0;
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (sel[_cx][_cy] && global.editor_cell_group[_cx][_cy] == _group) _in++;
         }
@@ -406,9 +569,9 @@ group_membership = function(_group)
 // moves every selected wall into _group (out of whatever group it was in). they take on its colours
 add_selection_to_group = function(_group)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (sel[_cx][_cy]) global.editor_cell_group[_cx][_cy] = _group;
         }
@@ -432,9 +595,9 @@ new_group_from_selection = function()
 // takes the selected walls that are in _group back out of it, as individuals keeping its colours
 remove_selection_from_group = function(_group)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (!sel[_cx][_cy] || global.editor_cell_group[_cx][_cy] != _group) continue;
             global.editor_cell_colors[_cx][_cy] = copy_colors(global.editor_groups[_group].colors);
@@ -446,9 +609,9 @@ remove_selection_from_group = function(_group)
 // takes every selected wall out of its group. each keeps the group's colours as its own
 ungroup_selection = function()
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
             if (!sel[_cx][_cy] || global.editor_cell_group[_cx][_cy] < 0) continue;
             global.editor_cell_colors[_cx][_cy] = copy_colors(cell_colors_at(_cx, _cy));
@@ -477,11 +640,70 @@ ui_text = function(_x, _y, _text)
     draw_text_transformed(_x, _y, _text, EDITOR_UI_TEXT_SCALE, EDITOR_UI_TEXT_SCALE, 0);
 };
 
-// true if the mouse is over a text button drawn with ui_text at (_x, _y)
-button_hit = function(_mx, _my, _x, _y, _text)
+// text centred on (_x, _y), at EDITOR_UI_TEXT_SCALE * _scale - shrunk further if it'd be wider
+// than _max_w (0 = no limit), so labels never spill out of their buttons
+ui_text_center = function(_x, _y, _text, _scale = 1, _color = c_white, _max_w = 0)
 {
-    return point_in_rectangle(_mx, _my, _x, _y,
-        _x + string_width(_text) * EDITOR_UI_TEXT_SCALE, _y + string_height(_text) * EDITOR_UI_TEXT_SCALE);
+    var _s = EDITOR_UI_TEXT_SCALE * _scale;
+    if (_max_w > 0) _s = min(_s, _max_w / max(1, string_width(_text)));
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    draw_set_color(_color);
+    draw_text_transformed(_x, _y, _text, _s, _s, 0);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+};
+
+// true if the mouse is over button _b ({ x, y, w, h })
+rect_hit = function(_mx, _my, _b)
+{
+    return point_in_rectangle(_mx, _my, _b.x, _b.y, _b.x + _b.w - 1, _b.y + _b.h - 1);
+};
+
+// true if the mouse is over round button _c ([centre x, centre y, radius])
+circle_hit = function(_mx, _my, _c)
+{
+    return point_distance(_mx, _my, _c[0], _c[1]) <= _c[2];
+};
+
+// black and white UI (see EDITOR_UI_* in scr_config.gml): a button is a white outline on black, or
+// solid white with black text while _on (the active mode, tab etc). greyed out when !_enabled
+draw_ui_button = function(_b, _text, _on = false, _scale = 1, _enabled = true)
+{
+    var _x2 = _b.x + _b.w - 1;
+    var _y2 = _b.y + _b.h - 1;
+    draw_set_color((_on && _enabled) ? EDITOR_UI_FG : EDITOR_UI_BG);
+    draw_roundrect_ext(_b.x, _b.y, _x2, _y2, 4, 4, false);
+    draw_set_color(_enabled ? EDITOR_UI_FG : EDITOR_UI_DIM);
+    draw_roundrect_ext(_b.x, _b.y, _x2, _y2, 4, 4, true);
+    var _text_color = !_enabled ? EDITOR_UI_DIM : (_on ? EDITOR_UI_BG : EDITOR_UI_FG);
+    ui_text_center(_b.x + _b.w / 2, _b.y + _b.h / 2, _text, _scale, _text_color, _b.w - 6);
+};
+
+// a round button (BACK / PLAY): white ring on black, dimmed when !_enabled. the caller draws the
+// icon on top, in ui_icon_color(_enabled)
+draw_round_button = function(_c, _enabled = true)
+{
+    draw_set_color(EDITOR_UI_BG);
+    draw_circle(_c[0], _c[1], _c[2], false);
+    draw_set_color(ui_icon_color(_enabled));
+    draw_circle(_c[0], _c[1], _c[2], true);
+    draw_circle(_c[0], _c[1], _c[2] - 1, true);
+};
+
+ui_icon_color = function(_enabled = true)
+{
+    return _enabled ? EDITOR_UI_FG : EDITOR_UI_DIM;
+};
+
+// top-left corner of palette slot _slot (0-based, on the current page)
+slot_x = function(_slot) { return slots_x + (_slot mod slot_columns) * slot_pitch; };
+slot_y = function(_slot) { return slots_y + (_slot div slot_columns) * slot_pitch; };
+
+// how many pages the open tab's palette fills
+palette_pages = function()
+{
+    return max(1, ceil(array_length(palette_items()) / slots_per_page));
 };
 
 color_to_hex = function(_c)
@@ -518,21 +740,293 @@ start_playtest = function()
         message_time = current_time;
         return false;
     }
+    global.editor_scroll_x = scroll_x;
     global.editor_scroll_y = scroll_y;
+    // rm_playtest is as big as the level, so its camera stops at the level's edges
+    room_set_width(rm_playtest, global.editor_cols * EDITOR_TILE_SIZE);
+    room_set_height(rm_playtest, global.editor_rows * EDITOR_TILE_SIZE);
     room_goto(rm_playtest);
     return true;
 };
 
-is_conveyor_at = function(_cx, _cy)
+// --- SAVE / LEVELS / IMPORT / EXPORT (see the end of scr_level.gml) ---
+show_message_text = function(_text)
 {
-    if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
+    message      = _text;
+    message_time = current_time;
+};
+
+// true if the level has changed since it was last saved / opened
+level_is_dirty = function()
+{
+    return level_to_json() != global.editor_saved_json;
+};
+
+// --- undo / redo ---
+// the history is snapshots of the whole level as JSON, kept in globals so a playtest doesn't wipe
+// it. history_base is the level as it was after the last change. history_check (run at the top of
+// the Step event once the mouse is let go, after any input) spots a change by comparing against it,
+// so a whole paint stroke / slider drag / box move is one step. it also keeps the * (dirty) up to date
+history_pending = false; // there's been input since the last check
+
+history_reset = function()
+{
+    global.editor_undo         = [];
+    global.editor_redo         = [];
+    global.editor_history_base = level_to_json();
+    dirty = (global.editor_history_base != global.editor_saved_json);
+};
+
+history_check = function()
+{
+    history_pending = false;
+    var _json = level_to_json();
+    if (_json != global.editor_history_base)
+    {
+        array_push(global.editor_undo, global.editor_history_base);
+        if (array_length(global.editor_undo) > EDITOR_UNDO_MAX) array_delete(global.editor_undo, 0, 1);
+        global.editor_redo         = [];
+        global.editor_history_base = _json;
+    }
+    dirty = (_json != global.editor_saved_json);
+};
+
+// puts the level back to snapshot _json (undo / redo). the selection is dropped, since the pieces
+// it pointed at may be gone or the level a different size
+history_restore = function(_json)
+{
+    level_from_json(_json);
+    global.editor_history_base = _json;
+    sel = array_create(global.editor_cols);
+    for (var _cx = 0; _cx < global.editor_cols; _cx++) sel[_cx] = array_create(global.editor_rows, false);
+    sel_count    = 0;
+    sel_primary  = [-1, -1];
+    box_dragging = false;
+    list_scroll  = clamp(list_scroll, 0, max(0, array_length(global.editor_groups) - list_rows));
+    update_map_layout();
+    dirty = (_json != global.editor_saved_json);
+};
+
+undo = function()
+{
+    history_check(); // anything not recorded yet becomes the step being undone
+    if (array_length(global.editor_undo) == 0) return;
+    array_push(global.editor_redo, global.editor_history_base);
+    history_restore(array_pop(global.editor_undo));
+};
+
+redo = function()
+{
+    history_check(); // a change since the last undo clears the redo list
+    if (array_length(global.editor_redo) == 0) return;
+    array_push(global.editor_undo, global.editor_history_base);
+    history_restore(array_pop(global.editor_redo));
+};
+
+// --- BUILD mode extras ---
+
+// middle click: makes the piece in the cell the brush - its tab, the piece itself and its colours
+eyedrop = function(_cx, _cy)
+{
+    var _i = -1;
+    if (is_start_at(_cx, _cy))
+    {
+        tab = EDITOR_TAB_INTERACT;
+        placing_start = true;
+        _i = array_length(interact_palette) - 1;
+    }
+    else if (is_wall_at(_cx, _cy))
+    {
+        tab = EDITOR_TAB_WALLS;
+        selected = (global.editor_map[_cx][_cy] div sheet_columns) * sheet_columns;
+        for (var i = 0; i < array_length(palette); i++) if (palette[i].tile == selected) _i = i;
+    }
+    else if (is_interact_at(_cx, _cy))
+    {
+        tab = EDITOR_TAB_INTERACT;
+        placing_start = false;
+        interact_pick  = global.editor_interact[_cx][_cy];
+        _i = interact_pick;
+    }
+    else if (is_deco_at(_cx, _cy))
+    {
+        tab = EDITOR_TAB_DECO;
+        deco_pick = global.editor_deco[_cx][_cy];
+        _i = deco_pick;
+    }
+    else return;
+
+    if (!is_start_at(_cx, _cy)) global.editor_colors = copy_colors(cell_colors_at(_cx, _cy));
+    if (_i >= 0) palette_page = _i div slots_per_page;
+};
+
+// deletes every selected piece (Delete / Backspace in EDIT mode)
+delete_selection = function()
+{
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
+    {
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
+        {
+            if (sel[_cx][_cy]) erase_cell(_cx, _cy);
+        }
+    }
+    select_clear();
+};
+
+// the level was just swapped for another one (opened, imported or new): start the selection,
+// group list and scrolling over
+level_swapped = function()
+{
+    sel = array_create(global.editor_cols);
+    for (var _cx = 0; _cx < global.editor_cols; _cx++) sel[_cx] = array_create(global.editor_rows, false);
+    sel_count    = 0;
+    sel_primary  = [-1, -1];
+    box_dragging = false;
+    rename_group = -1;
+    list_scroll  = 0;
+    scroll_x     = 0;
+    scroll_y     = 0;
+    update_map_layout();
+    history_reset(); // undo doesn't reach back into the previous level
+};
+
+// SAVE: as the level's name in the saved levels list
+save_level = function()
+{
+    var _json = level_to_json();
+    if (!level_save_named(global.editor_level_name)) { show_message_text("Couldn't save the level"); return; }
+    global.editor_saved_json = _json;
+    dirty = false;
+    show_message_text("Saved " + global.editor_level_name);
+};
+
+// EXPORT: a level file wherever the player picks
+export_level = function()
+{
+    var _path = get_save_filename(EDITOR_FILE_FILTER, global.editor_level_name + ".json");
+    if (_path == "") return; // cancelled
+    show_message_text(level_save_file(_path) ? "Exported to " + filename_name(_path) : "Couldn't write " + filename_name(_path));
+};
+
+// IMPORT: replaces the level with a level file the player picks (left alone if it can't be read).
+// it's named after the file, and isn't in the saved list until it's SAVEd
+import_level = function()
+{
+    var _path = get_open_filename(EDITOR_FILE_FILTER, "");
+    if (_path == "") return; // cancelled
+    var _error = level_load_file(_path);
+    if (_error != "") { show_message_text("Couldn't import: " + _error); return; }
+
+    var _name = level_clean_name(filename_change_ext(filename_name(_path), ""));
+    global.editor_level_name = (_name == "") ? level_free_name() : _name;
+    global.editor_saved_json = ""; // not saved yet
+    level_swapped();
+    show_message_text("Imported " + filename_name(_path) + " - SAVE to add it to LEVELS");
+};
+
+// --- the LEVELS popup ---
+levels_open = function()
+{
+    lv_open    = true;
+    lv_names   = level_list();
+    lv_scroll  = 0;
+    lv_confirm = "";
+    lv_rename  = "";
+    box_dragging    = false;
+    dragging_slider = -1;
+};
+
+// opens saved level _name (or a new empty level if _name is "<new>"). with unsaved changes it only
+// asks the first time: a second click on the same row within EDITOR_LIST_CONFIRM_MS goes ahead
+levels_pick = function(_name)
+{
+    var _confirmed = (lv_confirm == _name && lv_confirm_kind == "discard" && current_time - lv_confirm_time < EDITOR_LIST_CONFIRM_MS);
+    if (!_confirmed && level_is_dirty())
+    {
+        lv_confirm      = _name;
+        lv_confirm_kind = "discard";
+        lv_confirm_time = current_time;
+        show_message_text("Unsaved changes - click again to lose them");
+        return;
+    }
+    lv_confirm = "";
+
+    if (_name == "<new>")
+    {
+        level_new();
+        global.editor_level_name = level_free_name();
+        global.editor_saved_json = level_to_json();
+        show_message_text("New level: " + global.editor_level_name);
+    }
+    else
+    {
+        var _error = level_load_file(level_path(_name));
+        if (_error != "") { show_message_text("Couldn't open " + _name + ": " + _error); return; }
+        global.editor_level_name = _name;
+        global.editor_saved_json = level_to_json();
+        level_set_last(_name);
+        show_message_text("Opened " + _name);
+    }
+    level_swapped();
+    lv_open = false;
+};
+
+// the row's delete button: the first click turns it into "SURE?", the second deletes the file.
+// the level stays open in the editor if it's the current one, it's just not saved any more
+levels_delete = function(_name)
+{
+    if (!(lv_confirm == _name && lv_confirm_kind == "delete" && current_time - lv_confirm_time < EDITOR_LIST_CONFIRM_MS))
+    {
+        lv_confirm      = _name;
+        lv_confirm_kind = "delete";
+        lv_confirm_time = current_time;
+        return;
+    }
+    lv_confirm = "";
+    file_delete(level_path(_name));
+    if (_name == global.editor_level_name) { global.editor_saved_json = ""; dirty = true; }
+    if (level_get_last() == _name) level_set_last("");
+    lv_names  = level_list();
+    lv_scroll = clamp(lv_scroll, 0, max(0, array_length(lv_names) - lv_rows));
+    show_message_text("Deleted " + _name);
+};
+
+// finishes renaming lv_rename to what's been typed (keyboard_string)
+levels_rename_commit = function()
+{
+    if (lv_rename == "") return;
+    var _old   = lv_rename;
+    var _new   = level_clean_name(keyboard_string);
+    lv_rename  = "";
+    var _error = level_rename_saved(_old, _new);
+    if (_error != "") { show_message_text("Couldn't rename: " + _error); return; }
+    if (global.editor_level_name == _old) global.editor_level_name = _new;
+    lv_names = level_list();
+};
+
+// a list row's buttons, for the row at _y: X (delete - wider while it says "SURE?"), and RENAME left of it
+levels_delete_rect = function(_name, _y)
+{
+    var _w = (lv_confirm == _name && lv_confirm_kind == "delete") ? 28 : 12;
+    return { x : list_box.x + list_box.w - 6 - _w, y : _y + 1, w : _w, h : lv_row_h - 2 };
+};
+
+levels_rename_rect = function(_name, _y)
+{
+    var _del = levels_delete_rect(_name, _y);
+    return { x : _del.x - 34, y : _y + 1, w : 30, h : lv_row_h - 2 };
+};
+
+is_interact_at = function(_cx, _cy)
+{
+    if (_cx < 0 || _cy < 0 || _cx >= global.editor_cols || _cy >= global.editor_rows) return false;
     return (global.editor_interact[_cx][_cy] >= 0);
 };
 
 // anything (wall or interactable) in the cell
 is_filled_at = function(_cx, _cy)
 {
-    return is_wall_at(_cx, _cy) || is_conveyor_at(_cx, _cy) || is_deco_at(_cx, _cy);
+    return is_wall_at(_cx, _cy) || is_interact_at(_cx, _cy) || is_deco_at(_cx, _cy);
 };
 
 // clockwise: right -> down -> left -> up
@@ -543,7 +1037,7 @@ rotate_dir = function(_dir)
 
 is_deco_at = function(_cx, _cy)
 {
-    if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
+    if (_cx < 0 || _cy < 0 || _cx >= global.editor_cols || _cy >= global.editor_rows) return false;
     return (global.editor_deco[_cx][_cy] >= 0);
 };
 
@@ -572,12 +1066,13 @@ prepare_cell = function(_cx, _cy, _same_kind)
     global.editor_cell_colors[_cx][_cy] = copy_colors(global.editor_colors);
 };
 
-// places a conveyor facing _dir, replacing whatever is in the cell
-set_conveyor = function(_cx, _cy, _dir)
+// places interact piece _piece (a conveyor direction, a spike, door, key or crate), replacing
+// whatever is in the cell. swapping one interact piece for another keeps its colours
+set_interact = function(_cx, _cy, _piece)
 {
-    if (global.editor_interact[_cx][_cy] == _dir) return;
-    prepare_cell(_cx, _cy, is_conveyor_at(_cx, _cy));
-    global.editor_interact[_cx][_cy] = _dir;
+    if (global.editor_interact[_cx][_cy] == _piece) return;
+    prepare_cell(_cx, _cy, is_interact_at(_cx, _cy));
+    global.editor_interact[_cx][_cy] = _piece;
 };
 
 // places decoration _deco (index into EDITOR_DECO_TILES), replacing whatever is in the cell
@@ -591,18 +1086,18 @@ set_deco = function(_cx, _cy, _deco)
 // R in SELECT mode: turns every selected conveyor clockwise (walls are left alone)
 rotate_selection = function()
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
-        for (var _cy = 0; _cy < EDITOR_MAP_ROWS; _cy++)
+        for (var _cy = 0; _cy < global.editor_rows; _cy++)
         {
-            if (sel[_cx][_cy] && is_conveyor_at(_cx, _cy)) global.editor_interact[_cx][_cy] = rotate_dir(global.editor_interact[_cx][_cy]);
+            if (sel[_cx][_cy] && level_is_conveyor(global.editor_interact[_cx][_cy])) global.editor_interact[_cx][_cy] = rotate_dir(global.editor_interact[_cx][_cy]);
         }
     }
 };
 
 is_wall_at = function(_cx, _cy)
 {
-    if (_cx < 0 || _cy < 0 || _cx >= EDITOR_MAP_COLUMNS || _cy >= EDITOR_MAP_ROWS) return false;
+    if (_cx < 0 || _cy < 0 || _cx >= global.editor_cols || _cy >= global.editor_rows) return false;
     if (is_border_cell(_cx, _cy)) return false;
     return (global.editor_map[_cx][_cy] >= 0);
 };
@@ -652,3 +1147,7 @@ set_wall = function(_cx, _cy, _tile)
     autotile_cell(_cx, _cy - 1);
     autotile_cell(_cx, _cy + 1);
 };
+
+// undo history: kept across playtests, started fresh the first time in the editor this session
+if (!variable_global_exists("editor_undo")) history_reset();
+else dirty = (global.editor_history_base != global.editor_saved_json);

@@ -191,8 +191,9 @@ function pickup_bob_offset(_phase_seed)
 }
 
 // --- vertical camera follow (see o_playercam) ---
-// the room is exactly as wide as the view (256px), so only the y scroll matters here.
-// each frame the camera glides this fraction of the remaining distance to the player's y,
+// rm_game is exactly as wide as the view (256px), so there only the y scroll matters - but an
+// editor level can be resized wider, so the camera follows x too (the view stops at the room's edges).
+// each frame the camera glides this fraction of the remaining distance to the player,
 // so it never snaps grid-to-grid and never gets stuck if the player is blocked by a wall.
 #macro CAMERA_FOLLOW_SPEED 0.2 // 0..1, higher = camera catches up to the player faster
 
@@ -249,8 +250,11 @@ function ease_out_elastic(t)
 // all rows/columns are 1-based.
 #macro EDITOR_TILESET default_tiles
 #macro EDITOR_TILE_SIZE 16
-#macro EDITOR_MAP_COLUMNS 16          // map width in cells, border included (same as rm_game)
-#macro EDITOR_MAP_ROWS 30             // map height in cells, border included (same as rm_game)
+#macro EDITOR_MAP_COLUMNS 16          // default map width in cells, border included (same as rm_game)
+#macro EDITOR_MAP_ROWS 30             // default map height in cells, border included (same as rm_game)
+#macro EDITOR_MAP_MIN_SIZE 5          // smallest the W / H arrows go (border included)
+#macro EDITOR_MAP_MAX_COLUMNS 64
+#macro EDITOR_MAP_MAX_ROWS 200
 #macro EDITOR_BORDER_TILE_ROW 3
 #macro EDITOR_BORDER_COL_TOP_LEFT     1
 #macro EDITOR_BORDER_COL_TOP          2 // repeated between the top corners
@@ -262,35 +266,55 @@ function ease_out_elastic(t)
 #macro EDITOR_BORDER_COL_LEFT         8 // repeated down the left side
 #macro EDITOR_WALL_TILE_ROWS [4, 5]
 #macro EDITOR_SCROLL_SPEED 16         // px per mouse wheel notch / per frame holding W/S
+#macro EDITOR_PAN_MARGIN 48           // the camera can go past the map's edges, but keeps at least this many px of it on screen
+#macro EDITOR_PAN_CLICK_SLOP 3        // px the middle mouse can move and still count as a click (eyedrop) rather than a drag (pan)
 #macro EDITOR_MODE_PLACE  0           // editor modes (see o_editor), Z switches between them
 #macro EDITOR_MODE_SELECT 1
+#macro EDITOR_MODE_COUNT  2
+#macro EDITOR_MODE_NAMES  ["BUILD", "EDIT"] // by mode, as the bottom-left buttons show them
 #macro EDITOR_DOUBLE_CLICK_MS 400     // max ms between clicks on a group name to start renaming it
 #macro EDITOR_GROUP_NAME_MAX  16      // max characters in a group name
 #macro EDITOR_UI_TEXT_SCALE  0.5     // size of the editor panel's text (1 = the default font's size)
+#macro EDITOR_UI_FG   c_white                     // editor UI colours: black and white for now
+#macro EDITOR_UI_BG   c_black
+#macro EDITOR_UI_DIM  make_color_rgb(90, 90, 90)  // disabled buttons, empty slots, hints
+#macro EDITOR_UI_MID  make_color_rgb(160, 160, 160) // secondary labels
 #macro EDITOR_TAB_WALLS    0          // palette tabs (see o_editor), Q / E cycle through them
 #macro EDITOR_TAB_INTERACT 1
 #macro EDITOR_TAB_DECO     2
 #macro EDITOR_TAB_COUNT    3
 #macro EDITOR_TAB_NAMES    ["WALLS", "INTERACT", "DECO"]
-#macro EDITOR_PALETTE_ROWS 3          // palette area height in tiles - the tallest tab (DECO) needs 3
+#macro EDITOR_PALETTE_ROWS 3          // rows of palette slots in the bottom bar (more items go on extra pages)
 
 // --- level editor interactables (INTERACT tab, see o_editor) ---
-// conveyor belts come from row EDITOR_CONVEYOR_TILE_ROW of EDITOR_INTERACT_TILESET, one column per
-// direction. directions are stored as 0 right, 1 up, 2 left, 3 down; R rotates clockwise
-// (right -> down -> left -> up). like walls they use the 4 editor colours, so they can be
-// recoloured, selected, grouped and moved the same way. 1-based rows/columns.
+// global.editor_interact holds one piece per cell: a conveyor belt (0 right, 1 up, 2 left, 3 down -
+// R rotates clockwise, right -> down -> left -> up), or a spike, door, key or crate (the
+// EDITOR_PIECE_* values). like walls they use the 4 editor colours, so they can be recoloured,
+// selected, grouped and moved the same way. in the playtest each one becomes the game object that
+// does the same thing in rm_game (o_conveyor_*, o_spike, o_door, o_key, o_box). the art all comes
+// from EDITOR_INTERACT_TILESET, 1-based rows/columns:
+//   conveyors - row EDITOR_CONVEYOR_TILE_ROW, one column per direction
+//   the rest  - [row, column] below. spikes have a raised and a lowered tile, and show whichever
+//               they'd be on the beat being shown (up on beats 1 & 3, see spike_is_up)
 #macro EDITOR_INTERACT_TILESET interact_tiles
 #macro EDITOR_CONVEYOR_TILE_ROW 5
 #macro EDITOR_CONVEYOR_COLS [1, 2, 3, 4] // columns for right, up, left, down
+#macro EDITOR_PIECE_SPIKE 4
+#macro EDITOR_PIECE_DOOR  5
+#macro EDITOR_PIECE_KEY   6
+#macro EDITOR_PIECE_CRATE 7
+#macro EDITOR_SPIKE_UP_TILE   [3, 5]
+#macro EDITOR_SPIKE_DOWN_TILE [4, 5]
+#macro EDITOR_DOOR_TILE       [3, 2]
+#macro EDITOR_KEY_TILE        [3, 3]
+#macro EDITOR_CRATE_TILE      [3, 1]
 
 // --- level editor decorations (DECO tab, see o_editor) ---
-// each [row, column] pair is one decoration tile from EDITOR_DECO_TILESET, in palette order. the
-// palette wraps every EDITOR_DECO_PALETTE_COLUMNS. they're recoloured like walls, but only the
+// each [row, column] pair is one decoration tile from EDITOR_DECO_TILESET, in palette order. they're recoloured like walls, but only the
 // 4 editor colours change - their other colours (the plant's green etc.) stay as drawn. rows 8-11 of
 // the sheet (the shrinking shapes) aren't listed - add them here if they're meant to be placeable.
 // 1-based rows/columns.
 #macro EDITOR_DECO_TILESET deco_tiles
-#macro EDITOR_DECO_PALETTE_COLUMNS 8
 #macro EDITOR_DECO_TILES [[2, 1], [2, 2], [2, 3], [2, 4], [3, 1], [3, 2], [3, 3], [3, 4], [4, 1], [4, 2], [4, 3], [4, 4], [5, 1], [5, 2], [5, 3], [5, 4], [6, 1]]
 
 // --- level editor colours (see o_editor, sh_tile_recolor) ---
@@ -338,3 +362,16 @@ function ease_out_sine(t)
 #macro MENU_ARROW_SCALE 0.5       // size of the arrow (1 = the sprite's own size)
 #macro MENU_ARROW_GAP 2           // px between the button's edge and the arrow
 #macro MENU_ARROW_FRAME_TIME 0.06 // seconds per frame of the fade-out
+
+// --- level editor saving (SAVE / LEVELS / EXPORT / IMPORT, see o_editor and the end of scr_level.gml) ---
+// SAVE writes the level to EDITOR_LEVELS_DIR/<its name>.json in the game's save folder, LEVELS lists
+// everything saved there, and the editor reopens the last one when the game starts.
+// EXPORT / IMPORT write / read a level file anywhere, picked in a file dialog
+#macro EDITOR_LEVELS_DIR     "levels/"
+#macro EDITOR_SETTINGS_FILE  "editor.ini"      // remembers the last level opened
+#macro EDITOR_OLD_SAVE_FILE  "editor_level.json" // where SAVE used to write - moved into the list as a level on startup
+#macro EDITOR_LEVEL_NAME_MAX 20
+#macro EDITOR_UNDO_MAX       50                 // undo steps kept (each is a copy of the whole level)
+#macro EDITOR_LIST_CONFIRM_MS 3000             // how long "SURE?" (delete) / "click again" (unsaved changes) waits
+#macro EDITOR_SAVE_VERSION 1
+#macro EDITOR_FILE_FILTER  "Beatchaser level|*.json"

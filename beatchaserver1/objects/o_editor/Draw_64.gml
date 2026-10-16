@@ -1,26 +1,35 @@
 var _size  = EDITOR_TILE_SIZE;
+var _gui_w = display_get_gui_width();
 var _gui_h = display_get_gui_height();
 var _sy    = round(scroll_y);
+var _mx    = device_mouse_x_to_gui(0);
+var _my    = device_mouse_y_to_gui(0);
 var _defaults = EDITOR_DEFAULT_COLORS;
 var _beat     = view_beat(); // which beat's colours everything shows
 
+// --- backdrop: black everywhere outside the map's border (editor only, the game has no such space) ---
+draw_set_color(c_black);
+draw_rectangle(0, 0, _gui_w, _gui_h, false);
+
 // --- map (only the rows on screen) ---
 var _first_row = max(0, _sy div _size);
-var _last_row  = min(EDITOR_MAP_ROWS - 1, (_sy + _gui_h) div _size);
+var _last_row  = min(global.editor_rows - 1, (_sy + map_view_h) div _size);
 
 // tiles first, each recoloured with its own colours (the border always uses the defaults)...
-level_draw_cells(_first_row, _last_row, -_sy, _beat);
+level_draw_cells(_first_row, _last_row, -_sy, _beat, map_x);
 
 // the START tile (not recoloured)
 if (is_array(global.editor_start))
 {
-    level_draw_start(global.editor_start[0] * _size, global.editor_start[1] * _size - _sy);
+    level_draw_start(map_x + global.editor_start[0] * _size, global.editor_start[1] * _size - _sy);
 }
 
-// PLACE mode hover preview: ghost of what the open tab paints, in the brush colours
+// BUILD mode hover preview: ghost of what the open tab paints, in the brush colours
+var _hx = map_x + hover_cx * _size;
+var _hy = hover_cy * _size - _sy;
 if (mode == EDITOR_MODE_PLACE && hover_cx >= 0 && tab == EDITOR_TAB_INTERACT && placing_start)
 {
-    level_draw_start(hover_cx * _size, hover_cy * _size - _sy, 0.5);
+    level_draw_start(_hx, _hy, 0.5);
 }
 else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
 {
@@ -30,15 +39,15 @@ else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
     {
         var _left = (selected mod sheet_columns) * _size;
         var _top  = (selected div sheet_columns) * _size;
-        draw_sprite_part_ext(EDITOR_TILESET, 0, _left, _top, _size, _size, hover_cx * _size, hover_cy * _size - _sy, 1, 1, c_white, 0.5);
+        draw_sprite_part_ext(EDITOR_TILESET, 0, _left, _top, _size, _size, _hx, _hy, 1, 1, c_white, 0.5);
     }
     else if (tab == EDITOR_TAB_INTERACT)
     {
-        draw_conveyor(conveyor_dir, hover_cx * _size, hover_cy * _size - _sy, 0.5);
+        draw_interact(interact_pick, _hx, _hy, 0.5, _beat);
     }
     else
     {
-        draw_deco(deco_pick, hover_cx * _size, hover_cy * _size - _sy, 0.5);
+        draw_deco(deco_pick, _hx, _hy, 0.5);
     }
     shader_reset();
 }
@@ -47,215 +56,119 @@ else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
 draw_set_alpha(0.15);
 for (var _cy = _first_row; _cy <= _last_row; _cy++)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
         // faint grid on empty cells so it's clear where tiles snap to
         if (is_border_cell(_cx, _cy) || is_filled_at(_cx, _cy) || is_start_at(_cx, _cy)) continue;
-        var _x = _cx * _size;
+        var _x = map_x + _cx * _size;
         var _y = _cy * _size - _sy;
         draw_rectangle_color(_x, _y, _x + _size - 1, _y + _size - 1, c_white, c_white, c_white, c_white, true);
     }
 }
 draw_set_alpha(1);
 
-// selected walls
+// selected walls: white outline over a light white wash
 for (var _cy = _first_row; _cy <= _last_row; _cy++)
 {
-    for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+    for (var _cx = 0; _cx < global.editor_cols; _cx++)
     {
         if (!sel[_cx][_cy]) continue;
-        var _x = _cx * _size;
+        var _x = map_x + _cx * _size;
         var _y = _cy * _size - _sy;
-        draw_rectangle_color(_x, _y, _x + _size - 1, _y + _size - 1, c_aqua, c_aqua, c_aqua, c_aqua, true);
+        draw_set_alpha(0.2);
+        draw_set_color(EDITOR_UI_FG);
+        draw_rectangle(_x, _y, _x + _size - 1, _y + _size - 1, false);
+        draw_set_alpha(1);
+        draw_rectangle(_x, _y, _x + _size - 1, _y + _size - 1, true);
     }
 }
 
 // selection box being dragged
 if (box_dragging)
 {
-    var _x1 = min(box_start[0], box_end[0]) * _size;
+    var _x1 = map_x + min(box_start[0], box_end[0]) * _size;
     var _y1 = min(box_start[1], box_end[1]) * _size - _sy;
-    var _x2 = (max(box_start[0], box_end[0]) + 1) * _size - 1;
+    var _x2 = map_x + (max(box_start[0], box_end[0]) + 1) * _size - 1;
     var _y2 = (max(box_start[1], box_end[1]) + 1) * _size - 1 - _sy;
-    draw_set_alpha(0.25);
-    draw_rectangle_color(_x1, _y1, _x2, _y2, c_aqua, c_aqua, c_aqua, c_aqua, false);
+    draw_set_color(EDITOR_UI_FG);
+    draw_set_alpha(0.15);
+    draw_rectangle(_x1, _y1, _x2, _y2, false);
     draw_set_alpha(1);
-    draw_rectangle_color(_x1, _y1, _x2, _y2, c_aqua, c_aqua, c_aqua, c_aqua, true);
+    draw_rectangle(_x1, _y1, _x2, _y2, true);
 }
 
+// hovered cell
 if (hover_cx >= 0)
 {
-    var _hx = hover_cx * _size;
-    var _hy = hover_cy * _size - _sy;
-    draw_rectangle_color(_hx, _hy, _hx + _size - 1, _hy + _size - 1, c_yellow, c_yellow, c_yellow, c_yellow, true);
+    draw_set_color(EDITOR_UI_FG);
+    draw_rectangle(_hx, _hy, _hx + _size - 1, _hy + _size - 1, true);
 }
 
-// --- side panel ---
-draw_set_color(c_black);
-draw_rectangle(map_width, 0, display_get_gui_width(), _gui_h, false);
-draw_set_color(c_dkgray);
-draw_line(map_width, 0, map_width, _gui_h);
+// --- top middle: the level's name, * while it has unsaved changes ---
+var _title   = global.editor_level_name + (dirty ? " *" : "");
+var _title_w = string_width(_title) * EDITOR_UI_TEXT_SCALE;
+draw_set_color(EDITOR_UI_BG);
+draw_rectangle(_gui_w / 2 - _title_w / 2 - 4, 1, _gui_w / 2 + _title_w / 2 + 3, 11, false);
+ui_text_center(_gui_w / 2, 6, _title);
 
-// palette tabs
-var _tab_names = EDITOR_TAB_NAMES;
-for (var i = 0; i < EDITOR_TAB_COUNT; i++)
-{
-    draw_set_color((tab == i) ? c_yellow : c_gray);
-    ui_text(palette_x + i * tab_spacing, 3, _tab_names[i]);
-}
-
-// the open tab's palette, in the brush colours, with the picked one outlined
-var _pick_px = -1;
-var _pick_py = 0;
-shader_set(sh_tile_recolor);
-recolor_apply(global.editor_colors[_beat]);
-if (tab == EDITOR_TAB_WALLS)
-{
-    for (var i = 0; i < array_length(palette); i++)
-    {
-        var _p = palette[i];
-        draw_sheet_tile(_p.tile, palette_x + _p.px * _size, palette_y + _p.py * _size);
-        if (_p.tile == selected) _pick_px = _p.px;
-    }
-}
-else if (tab == EDITOR_TAB_INTERACT)
-{
-    for (var i = 0; i < array_length(interact_palette); i++)
-    {
-        var _p = interact_palette[i];
-        if (_p.dir < 0) continue; // START, drawn below without the shader
-        draw_conveyor(_p.dir, palette_x + _p.px * _size, palette_y + _p.py * _size);
-        if (_p.dir == conveyor_dir && !placing_start) _pick_px = _p.px;
-    }
-}
-else
-{
-    for (var i = 0; i < array_length(deco_palette); i++)
-    {
-        var _p = deco_palette[i];
-        draw_deco(_p.deco, palette_x + _p.px * _size, palette_y + _p.py * _size);
-        if (_p.deco == deco_pick) { _pick_px = _p.px; _pick_py = _p.py; }
-    }
-}
-shader_reset();
-
-if (tab == EDITOR_TAB_INTERACT)
-{
-    for (var i = 0; i < array_length(interact_palette); i++)
-    {
-        var _p = interact_palette[i];
-        if (_p.dir >= 0) continue;
-        level_draw_start(palette_x + _p.px * _size, palette_y + _p.py * _size);
-        if (placing_start) _pick_px = _p.px;
-    }
-}
-
-if (_pick_px >= 0)
-{
-    var _px = palette_x + _pick_px * _size;
-    var _py = palette_y + _pick_py * _size;
-    draw_rectangle_color(_px, _py, _px + _size - 1, _py + _size - 1, c_yellow, c_yellow, c_yellow, c_yellow, true);
-}
-
-// mode buttons
-draw_set_color((mode == EDITOR_MODE_PLACE) ? c_yellow : c_gray);
-ui_text(palette_x, mode_y, "PLACE");
-draw_set_color((mode == EDITOR_MODE_SELECT) ? c_yellow : c_gray);
-ui_text(palette_x + button_spacing, mode_y, "SELECT");
-draw_set_color(is_array(global.editor_start) ? c_lime : c_dkgray);
-ui_text(play_x, mode_y, "PLAY");
-
-// --- colour picker ---
-// shows the brush in PLACE mode, the primary selected wall in SELECT mode (greyed out if nothing is
-// selected), for the beat being edited
-var _set     = picker_colors();
-var _enabled = (!is_undefined(_set));
-var _colors  = _enabled ? _set[_beat] : _defaults;
-
-// BEAT buttons: ALL, then 1..4. the beat being edited is yellow (all of them while on ALL)
-draw_set_color(c_gray);
-ui_text(beats_x, swatch_y + swatch_size + 2, "BEAT");
-for (var i = 0; i <= BEATS_PER_MEASURE; i++)
-{
-    var _on = (edit_beat == i - 1) || (edit_beat < 0 && i > 0);
-    draw_set_color(_on ? c_yellow : c_gray);
-    ui_text(beat_button_x(i), swatch_y, (i == 0) ? "ALL" : string(i));
-}
-
-var _names = EDITOR_COLOR_NAMES;
-draw_set_alpha(_enabled ? 1 : 0.3);
-for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
-{
-    var _sx = palette_x + i * swatch_spacing;
-    var _c  = _colors[i];
-    draw_rectangle_color(_sx, swatch_y, _sx + swatch_size - 1, swatch_y + swatch_size - 1, _c, _c, _c, _c, false);
-
-    var _frame = (i == selected_color) ? c_yellow : c_dkgray;
-    draw_rectangle_color(_sx - 1, swatch_y - 1, _sx + swatch_size, swatch_y + swatch_size, _frame, _frame, _frame, _frame, true);
-
-    draw_set_color((i == selected_color) ? c_yellow : c_gray);
-    ui_text(_sx, swatch_y + swatch_size + 2, _names[i]);
-}
-
-var _sel   = _colors[selected_color];
-var _rgb   = [colour_get_red(_sel), colour_get_green(_sel), colour_get_blue(_sel)];
-var _label = ["R", "G", "B"];
-var _tint  = [c_red, c_lime, c_blue];
-
-for (var i = 0; i < 3; i++)
-{
-    var _by = slider_y + i * slider_spacing;
-    var _fill = slider_x + slider_width * _rgb[i] / 255;
-
-    draw_set_color(c_gray);
-    ui_text(palette_x, _by - 2, _label[i]);
-
-    draw_set_color(c_dkgray);
-    draw_rectangle(slider_x, _by, slider_x + slider_width, _by + slider_height, false);
-    draw_set_color(_tint[i]);
-    draw_rectangle(slider_x, _by, _fill, _by + slider_height, false);
-    draw_set_color(c_white);
-    draw_rectangle(_fill - 1, _by - 1, _fill, _by + slider_height + 1, false);
-}
-
-draw_set_color(c_gray);
-ui_text(palette_x + 40, reset_y, color_to_hex(_sel));
-draw_set_color(c_white);
-ui_text(palette_x, reset_y, "RESET");
+// --- left: BACK and PLAY ---
+// the side panels sit over the map, so dim the map under them a little
+draw_set_alpha(0.6);
+draw_set_color(EDITOR_UI_BG);
+if (map_x < ui_side)                 draw_rectangle(0, 0, ui_side - 5, map_view_h, false);
+if (map_x + map_width > panel_x - 4) draw_rectangle(panel_x - 4, 0, _gui_w, map_view_h, false);
 draw_set_alpha(1);
 
-// --- group list (SELECT mode), like "save to playlist" ---
+draw_round_button(btn_back);
+draw_set_color(ui_icon_color());
+draw_triangle(btn_back[0] - 6, btn_back[1], btn_back[0], btn_back[1] - 5, btn_back[0], btn_back[1] + 5, false);
+draw_rectangle(btn_back[0], btn_back[1] - 2, btn_back[0] + 5, btn_back[1] + 2, false);
+
+var _can_play = is_array(global.editor_start);
+draw_round_button(btn_play, _can_play);
+draw_set_color(ui_icon_color(_can_play));
+draw_triangle(btn_play[0] - 4, btn_play[1] - 6, btn_play[0] - 4, btn_play[1] + 6, btn_play[0] + 6, btn_play[1], false);
+ui_text_center(btn_play[0], btn_play[1] + btn_play[2] + 6, "PLAY", 1, ui_icon_color(_can_play));
+
+draw_ui_button(btn_undo,   "UNDO", false, 1, array_length(global.editor_undo) > 0);
+draw_ui_button(btn_redo,   "REDO", false, 1, array_length(global.editor_redo) > 0);
+draw_ui_button(btn_save,   "SAVE");
+draw_ui_button(btn_levels, "LEVELS");
+draw_ui_button(btn_import, "IMPORT");
+draw_ui_button(btn_export, "EXPORT");
+
+// --- right: the edit panel (EDIT mode) ---
 if (mode == EDITOR_MODE_SELECT)
 {
-    draw_set_color(c_dkgray);
-    draw_line(map_width, groups_y - 4, display_get_gui_width(), groups_y - 4);
+    var _has_sel = (sel_count > 0);
+    draw_ui_button(btn_deselect,  "DESELECT",  false, 1, _has_sel);
+    draw_ui_button(btn_ungroup,   "UNGROUP",   false, 1, _has_sel);
+    draw_ui_button(btn_new_group, "NEW GROUP", false, 1, _has_sel);
 
-    draw_set_color(c_white);
-    ui_text(palette_x, groups_y, "GROUPS");
-    draw_set_color((sel_count > 0) ? c_white : c_dkgray);
-    ui_text(panel_right - string_width("UNGROUP") * EDITOR_UI_TEXT_SCALE, groups_y, "UNGROUP");
+    ui_text_center(panel_x + panel_w / 2, groups_y + 4, "GROUPS", 1, EDITOR_UI_MID, panel_w);
 
-    var _mx    = device_mouse_x_to_gui(0);
-    var _my    = device_mouse_y_to_gui(0);
     var _count = array_length(global.editor_groups);
     var _shown = min(list_rows, _count - list_scroll);
+
+    draw_set_color(EDITOR_UI_DIM);
+    draw_rectangle(panel_x - 2, list_y - 2, _gui_w - 2, list_y + list_rows * list_row_h + 1, true);
 
     for (var i = 0; i < _shown; i++)
     {
         var _group = list_scroll + i;
         var _ry    = list_y + i * list_row_h;
 
-        if (rename_group < 0 && point_in_rectangle(_mx, _my, map_width + 1, _ry, display_get_gui_width(), _ry + list_row_h - 1))
+        if (rename_group < 0 && point_in_rectangle(_mx, _my, panel_x - 2, _ry, _gui_w - 2, _ry + list_row_h - 1))
         {
-            draw_set_color(make_color_rgb(44, 40, 64));
-            draw_rectangle(map_width + 1, _ry, display_get_gui_width(), _ry + list_row_h - 1, false);
+            draw_set_color(make_color_rgb(40, 40, 40));
+            draw_rectangle(panel_x - 1, _ry, _gui_w - 3, _ry + list_row_h - 1, false);
         }
 
         // checkbox: filled = all of the selection is in this group, dash = some of it
-        var _bx = palette_x;
+        var _bx = panel_x;
         var _by = _ry + 2;
         var _state = group_membership(_group);
-        draw_set_color((sel_count > 0) ? c_white : c_dkgray);
+        draw_set_color(_has_sel ? EDITOR_UI_FG : EDITOR_UI_DIM);
         draw_rectangle(_bx, _by, _bx + 5, _by + 5, true);
         if (_state == 2) draw_rectangle(_bx + 2, _by + 2, _bx + 3, _by + 3, false);
         if (_state == 1) draw_line(_bx + 1, _by + 3, _bx + 5, _by + 3);
@@ -264,45 +177,317 @@ if (mode == EDITOR_MODE_SELECT)
         var _gc = global.editor_groups[_group].colors[_beat];
         for (var c = 0; c < EDITOR_COLOR_COUNT; c++)
         {
-            var _chip_x = palette_x + 10 + c * 4;
-            draw_rectangle_color(_chip_x, _by, _chip_x + 2, _by + 5, _gc[c], _gc[c], _gc[c], _gc[c], false);
+            var _chip_x = panel_x + 8 + c * 3;
+            draw_rectangle_color(_chip_x, _by, _chip_x + 1, _by + 5, _gc[c], _gc[c], _gc[c], _gc[c], false);
         }
 
-        var _tx = palette_x + 28;
+        var _tx = panel_x + 22;
+        var _name_w = _gui_w - 4 - _tx; // names that don't fit are cut short with ".."
         if (_group == rename_group)
         {
             var _caret = ((current_time div 500) mod 2 == 0) ? "|" : "";
-            draw_set_color(c_black);
-            draw_rectangle(_tx - 2, _ry, panel_right, _ry + list_row_h - 1, false);
-            draw_set_color(c_yellow);
-            draw_rectangle(_tx - 2, _ry, panel_right, _ry + list_row_h - 1, true);
-            ui_text(_tx, _ry + 1, keyboard_string + _caret);
+            draw_set_color(EDITOR_UI_BG);
+            draw_rectangle(_tx - 2, _ry, _gui_w - 2, _ry + list_row_h - 1, false);
+            draw_set_color(EDITOR_UI_FG);
+            draw_rectangle(_tx - 2, _ry, _gui_w - 2, _ry + list_row_h - 1, true);
+            var _typed = keyboard_string + _caret;
+            while (string_length(_typed) > 1 && string_width(_typed) * EDITOR_UI_TEXT_SCALE > _name_w) _typed = string_delete(_typed, 1, 1); // show the end while typing
+            ui_text(_tx, _ry + 1, _typed);
         }
         else
         {
-            draw_set_color(c_white);
-            ui_text(_tx, _ry + 1, global.editor_groups[_group].name);
+            var _name = global.editor_groups[_group].name;
+            if (string_width(_name) * EDITOR_UI_TEXT_SCALE > _name_w)
+            {
+                while (string_length(_name) > 1 && string_width(_name + "..") * EDITOR_UI_TEXT_SCALE > _name_w) _name = string_copy(_name, 1, string_length(_name) - 1);
+                _name += "..";
+            }
+            draw_set_color(EDITOR_UI_FG);
+            ui_text(_tx, _ry + 1, _name);
         }
     }
 
     // scroll hints if there are groups above / below
-    draw_set_color(c_gray);
+    draw_set_color(EDITOR_UI_MID);
     if (list_scroll > 0)               ui_text(panel_right - 4, list_y, "^");
     if (list_scroll + _shown < _count) ui_text(panel_right - 4, list_y + (list_rows - 1) * list_row_h, "v");
-
-    draw_set_color((sel_count > 0) ? c_aqua : c_dkgray);
-    ui_text(palette_x, list_y + _shown * list_row_h + 1, "+ New group");
 }
 
-// message at the bottom of the map (e.g. PLAY with no START tile)
+// arrow buttons (level size, BEAT, palette pages): a triangle pointing left (_dir -1) or right (1) inside _b
+var _draw_arrow = function(_b, _dir)
+{
+    var _cy  = _b.y + _b.h / 2;
+    var _x1  = _b.x + 1;
+    var _x2  = _b.x + _b.w - 2;
+    var _tip = (_dir < 0) ? _x1 : _x2;
+    var _bak = (_dir < 0) ? _x2 : _x1;
+    var _r   = min(_b.h / 2 - 1, _b.w);
+    draw_set_color(EDITOR_UI_FG);
+    draw_triangle(_tip, _cy, _bak, _cy - _r, _bak, _cy + _r, false);
+};
+
+// --- right: level size (BUILD mode) ---
+if (mode != EDITOR_MODE_SELECT)
+{
+    ui_text_center(panel_x + panel_w / 2, size_y + 3, "LEVEL SIZE", 1, EDITOR_UI_MID, panel_w);
+    var _size_rows = [[btn_cols_less, btn_cols_more, "W", global.editor_cols], [btn_rows_less, btn_rows_more, "H", global.editor_rows]];
+    for (var i = 0; i < 2; i++)
+    {
+        var _less = _size_rows[i][0];
+        var _more = _size_rows[i][1];
+        var _my2  = _less.y + _less.h / 2;
+        ui_text_center(panel_x + 4, _my2, _size_rows[i][2], 1, EDITOR_UI_MID);
+        _draw_arrow(_less, -1);
+        _draw_arrow(_more, 1);
+        ui_text_center((_less.x + _less.w + _more.x) / 2, _my2, string(_size_rows[i][3]), 1.25, EDITOR_UI_FG, _more.x - _less.x - _less.w - 2);
+    }
+}
+
+// --- right: BEAT picker, like GD's layer arrows - ALL, then < beat > ---
+ui_text_center(panel_x + panel_w / 2, beat_y - 6, "BEAT", 1, EDITOR_UI_MID, panel_w);
+draw_ui_button(btn_beat_all, "ALL", edit_beat < 0);
+_draw_arrow(btn_beat_prev, -1);
+_draw_arrow(btn_beat_next, 1);
+ui_text_center((btn_beat_prev.x + btn_beat_prev.w + btn_beat_next.x) / 2, beat_y + 7, (edit_beat < 0) ? "-" : string(edit_beat + 1), 1.5);
+
+// --- bottom bar ---
+draw_set_color(EDITOR_UI_BG);
+draw_rectangle(0, bar_top, _gui_w, _gui_h, false);
+draw_set_color(EDITOR_UI_FG);
+draw_line(0, bar_top, _gui_w, bar_top);
+draw_set_color(EDITOR_UI_DIM);
+draw_line(ui_side - 4, bar_top + 5, ui_side - 4, _gui_h - 3);
+
+// palette tabs, sitting on top of the bar (BUILD mode only). the open one is white and joins the bar
+if (mode == EDITOR_MODE_PLACE && !colors_open())
+{
+    var _tab_names = EDITOR_TAB_NAMES;
+    for (var i = 0; i < EDITOR_TAB_COUNT; i++)
+    {
+        var _tx1 = slots_x + i * tab_w;
+        var _tx2 = _tx1 + tab_w - 3;
+        var _on  = (tab == i);
+        draw_set_color(_on ? EDITOR_UI_FG : EDITOR_UI_BG);
+        draw_roundrect_ext(_tx1, tab_y, _tx2, bar_top + 3, 4, 4, false);
+        draw_set_color(_on ? EDITOR_UI_FG : EDITOR_UI_DIM);
+        draw_roundrect_ext(_tx1, tab_y, _tx2, bar_top + 3, 4, 4, true);
+        // cut the tabs off at the bar's top edge
+        draw_set_color(EDITOR_UI_BG);
+        draw_rectangle(_tx1, bar_top + 1, _tx2, bar_top + 3, false);
+        ui_text_center((_tx1 + _tx2) / 2, (tab_y + bar_top) / 2, _tab_names[i], 1, _on ? EDITOR_UI_BG : EDITOR_UI_MID, tab_w - 8);
+    }
+}
+
+// mode buttons: the active one solid white
+var _mode_names = EDITOR_MODE_NAMES;
+for (var i = 0; i < array_length(mode_buttons); i++)
+{
+    var _b = mode_buttons[i];
+    draw_ui_button(_b, _mode_names[_b.mode], mode == _b.mode, 1.5);
+}
+
+if (!colors_open())
+{
+    // --- the open tab's palette, one page at a time, in the brush colours, the picked one outlined ---
+    var _items = palette_items();
+    var _first = palette_page * slots_per_page;
+
+    for (var _slot = 0; _slot < slots_per_page; _slot++)
+    {
+        var _sx = slot_x(_slot);
+        var _sy2 = slot_y(_slot);
+        var _has = (_first + _slot < array_length(_items));
+        draw_set_color(_has ? EDITOR_UI_MID : make_color_rgb(40, 40, 40));
+        draw_roundrect_ext(_sx, _sy2, _sx + slot_size - 1, _sy2 + slot_size - 1, 3, 3, true);
+    }
+
+    shader_set(sh_tile_recolor);
+    recolor_apply(global.editor_colors[_beat]);
+    for (var _slot = 0; _slot < slots_per_page; _slot++)
+    {
+        var _i = _first + _slot;
+        if (_i >= array_length(_items)) break;
+        var _tx = slot_x(_slot) + 1;
+        var _ty = slot_y(_slot) + 1;
+        if (tab == EDITOR_TAB_WALLS)            draw_sheet_tile(palette[_i].tile, _tx, _ty);
+        else if (tab == EDITOR_TAB_DECO)        draw_deco(deco_palette[_i].deco, _tx, _ty);
+        else if (interact_palette[_i].dir >= 0) draw_interact(interact_palette[_i].dir, _tx, _ty, 1, _beat);
+    }
+    shader_reset();
+
+    for (var _slot = 0; _slot < slots_per_page; _slot++)
+    {
+        var _i = _first + _slot;
+        if (_i >= array_length(_items)) break;
+        var _sx = slot_x(_slot);
+        var _sy2 = slot_y(_slot);
+
+        // START (not recoloured)
+        if (tab == EDITOR_TAB_INTERACT && interact_palette[_i].dir < 0) level_draw_start(_sx + 1, _sy2 + 1);
+
+        if (palette_is_picked(_i))
+        {
+            draw_set_color(EDITOR_UI_FG);
+            draw_rectangle(_sx - 1, _sy2 - 1, _sx + slot_size, _sy2 + slot_size, true);
+            draw_rectangle(_sx, _sy2, _sx + slot_size - 1, _sy2 + slot_size - 1, true);
+        }
+    }
+
+    // page arrows and page dots, when there's more than one page
+    var _pages = palette_pages();
+    if (_pages > 1)
+    {
+        _draw_arrow(page_prev, -1);
+        _draw_arrow(page_next, 1);
+
+        for (var p = 0; p < _pages; p++)
+        {
+            draw_set_color((p == palette_page) ? EDITOR_UI_FG : EDITOR_UI_DIM);
+            draw_circle((area_left + area_right) / 2 + (p - (_pages - 1) / 2) * 6, _gui_h - 1, 1, false);
+        }
+    }
+}
+else
+{
+    // --- colour picker: the brush in BUILD mode, the primary selected wall in EDIT mode (greyed out if
+    // nothing is selected), for the beat the BEAT picker shows ---
+    var _set     = picker_colors();
+    var _enabled = (!is_undefined(_set));
+    var _colors  = _enabled ? _set[_beat] : _defaults;
+
+    var _names = EDITOR_COLOR_NAMES;
+    draw_set_alpha(_enabled ? 1 : 0.3);
+    for (var i = 0; i < EDITOR_COLOR_COUNT; i++)
+    {
+        var _sx = swatch_x + i * swatch_spacing;
+        var _c  = _colors[i];
+        var _on = (i == selected_color);
+        draw_set_color(_on ? EDITOR_UI_FG : EDITOR_UI_DIM);
+        draw_rectangle(_sx - 2, swatch_y - 2, _sx + swatch_size + 1, swatch_y + swatch_size + 1, false);
+        draw_rectangle_color(_sx, swatch_y, _sx + swatch_size - 1, swatch_y + swatch_size - 1, _c, _c, _c, _c, false);
+        ui_text_center(_sx + swatch_size / 2, swatch_y + swatch_size + 8, _names[i], 1, _on ? EDITOR_UI_FG : EDITOR_UI_MID, swatch_spacing - 2);
+    }
+    draw_set_alpha(1);
+
+    var _sel = _colors[selected_color];
+    if (_enabled)
+    {
+        // the sliders are the one place colour stays, since they're showing the colour being made
+        var _rgb   = [colour_get_red(_sel), colour_get_green(_sel), colour_get_blue(_sel)];
+        var _label = ["R", "G", "B"];
+        var _tint  = [c_red, c_lime, c_blue];
+
+        for (var i = 0; i < 3; i++)
+        {
+            var _by = slider_y + i * slider_spacing;
+            var _fill = slider_x + slider_width * _rgb[i] / 255;
+
+            ui_text_center(slider_x - 6, _by + slider_height / 2, _label[i], 1, EDITOR_UI_MID);
+
+            draw_set_color(make_color_rgb(40, 40, 40));
+            draw_rectangle(slider_x, _by, slider_x + slider_width, _by + slider_height, false);
+            draw_set_color(_tint[i]);
+            draw_rectangle(slider_x, _by, _fill, _by + slider_height, false);
+            draw_set_color(EDITOR_UI_FG);
+            draw_rectangle(_fill - 1, _by - 1, _fill, _by + slider_height + 1, false);
+        }
+    }
+    else
+    {
+        ui_text_center(slider_x + slider_width / 2, slider_y + slider_spacing, "select something to recolour it", 1, EDITOR_UI_MID, slider_width + 10);
+    }
+
+    draw_ui_button(btn_reset, "RESET", false, 1, _enabled);
+    ui_text_center(btn_reset.x + btn_reset.w + 22, btn_reset.y + btn_reset.h / 2, color_to_hex(_sel), 1, _enabled ? EDITOR_UI_MID : EDITOR_UI_DIM, 40);
+}
+
+// --- the LEVELS popup, over everything ---
+if (lv_open)
+{
+    draw_set_alpha(0.7);
+    draw_set_color(EDITOR_UI_BG);
+    draw_rectangle(0, 0, _gui_w, _gui_h, false);
+    draw_set_alpha(1);
+
+    var _bx2 = list_box.x + list_box.w - 1;
+    var _by2 = list_box.y + list_box.h - 1;
+    draw_set_color(EDITOR_UI_BG);
+    draw_roundrect_ext(list_box.x, list_box.y, _bx2, _by2, 6, 6, false);
+    draw_set_color(EDITOR_UI_FG);
+    draw_roundrect_ext(list_box.x, list_box.y, _bx2, _by2, 6, 6, true);
+    ui_text_center(list_box.x + list_box.w / 2, list_box.y + 9, "SAVED LEVELS");
+
+    var _count = array_length(lv_names);
+    var _shown = min(lv_rows, _count - lv_scroll);
+    if (_count == 0) ui_text_center(list_box.x + list_box.w / 2, lv_list_y + 20, "nothing saved yet - SAVE adds this level", 1, EDITOR_UI_MID, list_box.w - 16);
+
+    for (var i = 0; i < _shown; i++)
+    {
+        var _name    = lv_names[lv_scroll + i];
+        var _ry      = lv_list_y + i * lv_row_h;
+        var _del     = levels_delete_rect(_name, _ry);
+        var _ren     = levels_rename_rect(_name, _ry);
+        var _current = (_name == global.editor_level_name);
+        var _hover   = (lv_rename == "" && point_in_rectangle(_mx, _my, list_box.x + 4, _ry, _bx2 - 4, _ry + lv_row_h - 1));
+
+        // the open level is solid white, the hovered one dark grey
+        if (_current || _hover)
+        {
+            draw_set_color(_current ? EDITOR_UI_FG : make_color_rgb(40, 40, 40));
+            draw_rectangle(list_box.x + 4, _ry, _bx2 - 4, _ry + lv_row_h - 1, false);
+        }
+
+        var _tx     = list_box.x + 8;
+        var _name_w = _ren.x - 4 - _tx;
+        if (_name == lv_rename)
+        {
+            var _caret = ((current_time div 500) mod 2 == 0) ? "|" : "";
+            draw_set_color(EDITOR_UI_BG);
+            draw_rectangle(_tx - 2, _ry, _bx2 - 4, _ry + lv_row_h - 1, false);
+            draw_set_color(EDITOR_UI_FG);
+            draw_rectangle(_tx - 2, _ry, _bx2 - 4, _ry + lv_row_h - 1, true);
+            ui_text(_tx, _ry + 2, keyboard_string + _caret);
+            continue;
+        }
+
+        var _label = _name;
+        if (string_width(_label) * EDITOR_UI_TEXT_SCALE > _name_w)
+        {
+            while (string_length(_label) > 1 && string_width(_label + "..") * EDITOR_UI_TEXT_SCALE > _name_w) _label = string_copy(_label, 1, string_length(_label) - 1);
+            _label += "..";
+        }
+        if (lv_confirm == _name && lv_confirm_kind == "discard") _label = "click again to open";
+        draw_set_color(_current ? EDITOR_UI_BG : EDITOR_UI_FG);
+        ui_text(_tx, _ry + 2, _label);
+
+        var _sure = (lv_confirm == _name && lv_confirm_kind == "delete");
+        draw_ui_button(_ren, "RENAME");
+        draw_ui_button(_del, _sure ? "SURE?" : "X", _sure);
+    }
+
+    // scroll hints if there are levels above / below
+    draw_set_color(EDITOR_UI_MID);
+    if (lv_scroll > 0)               ui_text(_bx2 - 8, lv_list_y - 8, "^");
+    if (lv_scroll + _shown < _count) ui_text(_bx2 - 8, lv_list_y + lv_rows * lv_row_h, "v");
+
+    var _new_sure = (lv_confirm == "<new>" && lv_confirm_kind == "discard");
+    draw_ui_button(btn_new_level, _new_sure ? "CLICK AGAIN" : "NEW LEVEL", _new_sure);
+    draw_ui_button(btn_close, "CLOSE");
+}
+
+// message at the bottom of the map (e.g. PLAY with no START tile), or under the LEVELS popup
 if (message != "" && current_time - message_time < EDITOR_MESSAGE_MS)
 {
     var _msg_w = string_width(message) * EDITOR_UI_TEXT_SCALE;
-    var _msg_y = _gui_h - 12;
-    draw_set_color(c_black);
-    draw_rectangle(4, _msg_y - 2, 8 + _msg_w, _msg_y + 8, false);
-    draw_set_color(c_red);
-    ui_text(6, _msg_y, message);
+    var _msg_y = lv_open ? list_box.y + list_box.h + 6 : map_view_h - 14;
+    var _msg_x = lv_open ? list_box.x - 4 : max(map_x, ui_side);
+    draw_set_color(EDITOR_UI_BG);
+    draw_rectangle(_msg_x + 4, _msg_y - 2, _msg_x + 8 + _msg_w, _msg_y + 8, false);
+    draw_set_color(EDITOR_UI_FG);
+    draw_rectangle(_msg_x + 4, _msg_y - 2, _msg_x + 8 + _msg_w, _msg_y + 8, true);
+    ui_text(_msg_x + 6, _msg_y, message);
 }
 
+
+draw_set_alpha(1);
 draw_set_color(c_white);

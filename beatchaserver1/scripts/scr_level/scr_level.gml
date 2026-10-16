@@ -4,16 +4,16 @@
 
 function level_is_border(_cx, _cy)
 {
-    return (_cx == 0 || _cy == 0 || _cx == EDITOR_MAP_COLUMNS - 1 || _cy == EDITOR_MAP_ROWS - 1);
+    return (_cx == 0 || _cy == 0 || _cx == global.editor_cols - 1 || _cy == global.editor_rows - 1);
 }
 
 // which row-3 border tile goes in a border cell, depending on which corner / edge it's on
 function level_border_tile(_cx, _cy)
 {
     var _left   = (_cx == 0);
-    var _right  = (_cx == EDITOR_MAP_COLUMNS - 1);
+    var _right  = (_cx == global.editor_cols - 1);
     var _top    = (_cy == 0);
-    var _bottom = (_cy == EDITOR_MAP_ROWS - 1);
+    var _bottom = (_cy == global.editor_rows - 1);
 
     var _col;
     if (_top)         _col = _left ? EDITOR_BORDER_COL_TOP_LEFT    : (_right ? EDITOR_BORDER_COL_TOP_RIGHT    : EDITOR_BORDER_COL_TOP);
@@ -103,13 +103,41 @@ function level_draw_deco(_deco, _x, _y, _alpha = 1)
         EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
 }
 
-// _dir is 0 right, 1 up, 2 left, 3 down
-function level_draw_conveyor(_dir, _x, _y, _alpha = 1)
+// true if interact piece _piece is a conveyor belt (0 right, 1 up, 2 left, 3 down)
+function level_is_conveyor(_piece)
+{
+    return (_piece >= 0 && _piece < 4);
+}
+
+// true if spikes are raised on beat _beat (0-based) - beats 1 & 3, same as spike_is_up
+function level_spike_up_on(_beat)
+{
+    return (_beat mod 2 == 0);
+}
+
+// draws interact piece _piece (a conveyor direction or an EDITOR_PIECE_* value, see scr_config.gml).
+// _beat (0-based) picks whether a spike is drawn raised or lowered
+function level_draw_interact(_piece, _x, _y, _alpha = 1, _beat = 0)
 {
     static _cols = EDITOR_CONVEYOR_COLS;
-    var _left = (_cols[_dir] - 1) * EDITOR_TILE_SIZE;
-    var _top  = (EDITOR_CONVEYOR_TILE_ROW - 1) * EDITOR_TILE_SIZE;
-    draw_sprite_part_ext(EDITOR_INTERACT_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
+    var _rc;
+    if (level_is_conveyor(_piece)) _rc = [EDITOR_CONVEYOR_TILE_ROW, _cols[_piece]];
+    else switch (_piece)
+    {
+        case EDITOR_PIECE_SPIKE: _rc = level_spike_up_on(_beat) ? EDITOR_SPIKE_UP_TILE : EDITOR_SPIKE_DOWN_TILE; break;
+        case EDITOR_PIECE_DOOR:  _rc = EDITOR_DOOR_TILE;  break;
+        case EDITOR_PIECE_KEY:   _rc = EDITOR_KEY_TILE;   break;
+        default:                 _rc = EDITOR_CRATE_TILE; break;
+    }
+    draw_sprite_part_ext(EDITOR_INTERACT_TILESET, 0, (_rc[1] - 1) * EDITOR_TILE_SIZE, (_rc[0] - 1) * EDITOR_TILE_SIZE,
+        EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
+}
+
+// doors, keys and crates can disappear or move in the playtest, so there they're drawn from their
+// game objects (see o_playtest's Draw event) instead of from the level
+function level_is_movable(_piece)
+{
+    return (_piece == EDITOR_PIECE_DOOR || _piece == EDITOR_PIECE_KEY || _piece == EDITOR_PIECE_CRATE);
 }
 
 // the START tile marker. not recoloured - draw it with the shader off
@@ -119,10 +147,11 @@ function level_draw_start(_x, _y, _alpha = 1)
         EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
 }
 
-// draws map rows _first_row.._last_row (border, walls, conveyors, decorations), each recoloured
+// draws map rows _first_row.._last_row (border, walls, interact pieces, decorations), each recoloured
 // with its own colours for beat _beat (0-based; the border always uses the defaults). cell
-// (cx, cy) lands at (cx * size, cy * size + _y_offset). sets and resets sh_tile_recolor itself
-function level_draw_cells(_first_row, _last_row, _y_offset, _beat)
+// (cx, cy) lands at (cx * size + _x_offset, cy * size + _y_offset). doors, keys and crates are left
+// out if _skip_movables (the playtest draws those itself). sets and resets sh_tile_recolor itself
+function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0, _skip_movables = false)
 {
     var _size     = EDITOR_TILE_SIZE;
     var _defaults = EDITOR_DEFAULT_COLORS;
@@ -130,9 +159,9 @@ function level_draw_cells(_first_row, _last_row, _y_offset, _beat)
     shader_set(sh_tile_recolor);
     for (var _cy = _first_row; _cy <= _last_row; _cy++)
     {
-        for (var _cx = 0; _cx < EDITOR_MAP_COLUMNS; _cx++)
+        for (var _cx = 0; _cx < global.editor_cols; _cx++)
         {
-            var _x = _cx * _size;
+            var _x = _cx * _size + _x_offset;
             var _y = _cy * _size + _y_offset;
 
             if (level_is_border(_cx, _cy))
@@ -147,8 +176,10 @@ function level_draw_cells(_first_row, _last_row, _y_offset, _beat)
             }
             else if (global.editor_interact[_cx][_cy] >= 0)
             {
+                var _piece = global.editor_interact[_cx][_cy];
+                if (_skip_movables && level_is_movable(_piece)) continue;
                 level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
-                level_draw_conveyor(global.editor_interact[_cx][_cy], _x, _y);
+                level_draw_interact(_piece, _x, _y, 1, _beat);
             }
             else if (global.editor_map[_cx][_cy] >= 0)
             {
@@ -158,4 +189,201 @@ function level_draw_cells(_first_row, _last_row, _y_offset, _beat)
         }
     }
     shader_reset();
+}
+
+// --- saving / loading levels (SAVE, EXPORT and IMPORT in the editor) ---
+// a level file is JSON: the size, every per-cell layer, the groups, the START tile and the brush
+// colours - everything in the editor's globals. EDITOR_SAVE_VERSION is bumped if that ever changes shape
+
+// the current level (the editor's globals) as a JSON string
+function level_to_json()
+{
+    return json_stringify({
+        version      : EDITOR_SAVE_VERSION,
+        cols         : global.editor_cols,
+        rows         : global.editor_rows,
+        map          : global.editor_map,
+        interact     : global.editor_interact,
+        deco         : global.editor_deco,
+        cell_colors  : global.editor_cell_colors,
+        cell_group   : global.editor_cell_group,
+        groups       : global.editor_groups,
+        start        : global.editor_start,
+        brush_colors : global.editor_colors,
+    });
+}
+
+// replaces the current level with the one in _json. returns "" on success, otherwise what was
+// wrong with it - in which case the current level is left untouched
+function level_from_json(_json)
+{
+    var _data;
+    try { _data = json_parse(_json); }
+    catch (_e) { return "not a level file"; }
+
+    if (!is_struct(_data) || !variable_struct_exists(_data, "version")) return "not a level file";
+    if (_data.version > EDITOR_SAVE_VERSION) return "made by a newer version of the game";
+
+    // a missing field throws, which counts as a damaged file too
+    var _cols, _rows;
+    try
+    {
+        _cols = _data.cols;
+        _rows = _data.rows;
+        if (!is_real(_cols) || !is_real(_rows) || _cols < EDITOR_MAP_MIN_SIZE || _rows < EDITOR_MAP_MIN_SIZE
+            || _cols > EDITOR_MAP_MAX_COLUMNS || _rows > EDITOR_MAP_MAX_ROWS) return "bad level size";
+
+        // every layer has to be cols x rows
+        var _layers = [_data.map, _data.interact, _data.deco, _data.cell_colors, _data.cell_group];
+        for (var i = 0; i < array_length(_layers); i++)
+        {
+            var _layer = _layers[i];
+            if (!is_array(_layer) || array_length(_layer) != _cols) return "damaged level file";
+            for (var _cx = 0; _cx < _cols; _cx++)
+            {
+                if (!is_array(_layer[_cx]) || array_length(_layer[_cx]) != _rows) return "damaged level file";
+            }
+        }
+        if (!is_array(_data.groups) || !is_array(_data.brush_colors)) return "damaged level file";
+        var _start = _data.start;
+        if (!(is_array(_start) && array_length(_start) == 2) && _start != -1) return "damaged level file";
+    }
+    catch (_e) { return "damaged level file"; }
+
+    global.editor_cols        = _cols;
+    global.editor_rows        = _rows;
+    global.editor_map         = _data.map;
+    global.editor_interact    = _data.interact;
+    global.editor_deco        = _data.deco;
+    global.editor_cell_colors = _data.cell_colors;
+    global.editor_cell_group  = _data.cell_group;
+    global.editor_groups      = _data.groups;
+    global.editor_start       = _data.start;
+    global.editor_colors      = _data.brush_colors;
+    return "";
+}
+
+// writes the current level to _path. returns true if it worked
+function level_save_file(_path)
+{
+    var _file = file_text_open_write(_path);
+    if (_file < 0) return false;
+    file_text_write_string(_file, level_to_json());
+    file_text_close(_file);
+    return true;
+}
+
+// loads the level in _path (see level_from_json). returns "" on success, otherwise what went wrong
+function level_load_file(_path)
+{
+    if (!file_exists(_path)) return "file not found";
+    var _file = file_text_open_read(_path);
+    if (_file < 0) return "couldn't open the file";
+    var _json = "";
+    while (!file_text_eof(_file)) _json += file_text_readln(_file);
+    file_text_close(_file);
+    return level_from_json(_json);
+}
+
+// replaces the current level with an empty, default-sized one (brush colours back to the defaults)
+function level_new()
+{
+    var _cols = EDITOR_MAP_COLUMNS;
+    var _rows = EDITOR_MAP_ROWS;
+    global.editor_cols = _cols;
+    global.editor_rows = _rows;
+
+    // one array per column for each per-cell layer, all empty (-1):
+    //   editor_map         - wall tile index (see o_editor)
+    //   editor_interact    - conveyor direction (0 right, 1 up, 2 left, 3 down)
+    //   editor_deco        - index into EDITOR_DECO_TILES
+    //   editor_cell_colors - each piece's own colour set
+    //   editor_cell_group  - index into editor_groups if the piece is in a group. a grouped piece
+    //                        uses its group's colours instead of its own
+    var _layers = ["editor_map", "editor_interact", "editor_deco", "editor_cell_colors", "editor_cell_group"];
+    for (var i = 0; i < array_length(_layers); i++)
+    {
+        var _layer = array_create(_cols);
+        for (var _cx = 0; _cx < _cols; _cx++) _layer[_cx] = array_create(_rows, -1);
+        variable_global_set(_layers[i], _layer);
+    }
+
+    global.editor_groups = [];                     // one { name, colors } struct per group
+    global.editor_start  = -1;                     // [cx, cy] of the START tile, or -1
+    global.editor_colors = level_default_colors(); // the brush: what new pieces start with
+}
+
+// --- the saved levels list (LEVELS in the editor) ---
+// each level is saved as EDITOR_LEVELS_DIR + its name + ".json" in the save folder. the name of
+// the last one opened or saved is kept in EDITOR_SETTINGS_FILE so the editor reopens it next time
+
+function level_path(_name)
+{
+    return EDITOR_LEVELS_DIR + _name + ".json";
+}
+
+// the saved levels' names, A to Z
+function level_list()
+{
+    var _names = [];
+    var _file  = file_find_first(EDITOR_LEVELS_DIR + "*.json", fa_none);
+    while (_file != "")
+    {
+        array_push(_names, filename_change_ext(_file, ""));
+        _file = file_find_next();
+    }
+    file_find_close();
+    array_sort(_names, true);
+    return _names;
+}
+
+// _text with the characters file names can't have taken out, trimmed and cut to EDITOR_LEVEL_NAME_MAX
+function level_clean_name(_text)
+{
+    var _bad = "/\\:*?\"<>|.";
+    for (var i = 1; i <= string_length(_bad); i++) _text = string_replace_all(_text, string_char_at(_bad, i), "");
+    return string_copy(string_trim(_text), 1, EDITOR_LEVEL_NAME_MAX);
+}
+
+// "Level N" with the lowest N that isn't saved yet
+function level_free_name()
+{
+    var _n = 1;
+    while (file_exists(level_path("Level " + string(_n)))) _n++;
+    return "Level " + string(_n);
+}
+
+// saves the current level as _name. returns true if it worked
+function level_save_named(_name)
+{
+    if (!directory_exists(EDITOR_LEVELS_DIR)) directory_create(EDITOR_LEVELS_DIR);
+    if (!level_save_file(level_path(_name))) return false;
+    level_set_last(_name);
+    return true;
+}
+
+// renames saved level _old to _new. returns "" on success, otherwise what went wrong
+function level_rename_saved(_old, _new)
+{
+    if (_new == "") return "the name can't be empty";
+    if (_new == _old) return "";
+    if (file_exists(level_path(_new))) return "there's already a level called " + _new;
+    if (!file_rename(level_path(_old), level_path(_new))) return "couldn't rename it";
+    if (level_get_last() == _old) level_set_last(_new);
+    return "";
+}
+
+function level_get_last()
+{
+    ini_open(EDITOR_SETTINGS_FILE);
+    var _name = ini_read_string("editor", "last_level", "");
+    ini_close();
+    return _name;
+}
+
+function level_set_last(_name)
+{
+    ini_open(EDITOR_SETTINGS_FILE);
+    ini_write_string("editor", "last_level", _name);
+    ini_close();
 }
