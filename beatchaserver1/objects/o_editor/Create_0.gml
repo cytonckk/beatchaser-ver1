@@ -11,7 +11,8 @@
 // of the measure, which the playtest swaps between on the beat. the BEAT buttons next to the
 // colour swatches pick which beat's colours the picker edits (and the map shows); ALL edits every
 // beat at once. two modes:
-//   PLACE  - left mouse paints whatever the open palette tab has picked, right mouse erases.
+//   PLACE  - left mouse paints whatever the open palette tab has picked, right mouse (or
+//            ctrl + left, the macOS trackpad right-click) erases.
 //            new pieces get the picker's colours. R rotates the conveyor brush
 //   SELECT - (as below, for walls and conveyors alike). R rotates the selected conveyors
 //            left click / drag a box to select walls (shift adds to the selection), right click
@@ -145,6 +146,12 @@ sel_primary = [-1, -1];
 box_dragging = false; // true while dragging out a selection box
 box_start    = [0, 0]; // cell the box drag started on
 box_end      = [0, 0];
+
+// PLACE mode brush stroke: 0 none, 1 painting, 2 erasing. a stroke only starts on a button press and
+// ends on a release, instead of polling "is the button held" every step - on a macOS trackpad a
+// two-finger / ctrl right-click can leave GameMaker thinking the left button is still down, which
+// used to keep painting walls until the next click
+stroke = 0;
 
 selected = palette[0].tile;
 scroll_y = variable_global_exists("editor_scroll_y") ? global.editor_scroll_y : 0; // kept across playtests

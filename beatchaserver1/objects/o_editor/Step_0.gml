@@ -31,6 +31,7 @@ if (_new_mode != mode)
 {
     mode = _new_mode;
     box_dragging = false;
+    stroke = 0;
 }
 
 // --- palette tabs (click one, or Q / E for the previous / next) ---
@@ -96,10 +97,13 @@ if (_over_map && !is_border_cell(_cx, _cy))
 
 if (mode == EDITOR_MODE_PLACE)
 {
-    // paint / erase
+    // paint / erase - see stroke in the Create event. ctrl + left click erases too
+    if (mouse_check_button_pressed(mb_right))     stroke = 2;
+    else if (_pressed)                            stroke = keyboard_check(vk_control) ? 2 : 1;
+
     if (hover_cx >= 0)
     {
-        if (mouse_check_button(mb_left))
+        if (stroke == 1)
         {
             switch (tab)
             {
@@ -111,8 +115,12 @@ if (mode == EDITOR_MODE_PLACE)
                 case EDITOR_TAB_DECO:     set_deco(_cx, _cy, deco_pick);        break;
             }
         }
-        if (mouse_check_button(mb_right)) erase_cell(_cx, _cy);
+        if (stroke == 2) erase_cell(_cx, _cy);
     }
+
+    // end the stroke after painting, so a tap whose press and release land in the same step still paints
+    if (mouse_check_button_released(mb_left) || mouse_check_button_released(mb_right)
+        || !(mouse_check_button(mb_left) || mouse_check_button(mb_right))) stroke = 0;
 }
 else
 {
