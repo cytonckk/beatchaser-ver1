@@ -1,2 +1,6 @@
 .DS_Store
 Thumbs.db
+
+# GameMaker build output (beatchaserver1/output/, plus a stray one that ended up in objects/o_menu/)
+output/
+*.yydebug

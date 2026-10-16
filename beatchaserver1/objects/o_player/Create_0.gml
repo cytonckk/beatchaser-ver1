@@ -20,3 +20,6 @@ anim_frame = 0;
 
 // keys picked up so far - each one opens a single door (see o_key / o_door)
 keys = 0;
+
+// true once we step onto an o_goal: we stop moving and wait for a key to leave the level
+finished = false;

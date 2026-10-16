@@ -161,6 +161,21 @@ function spike_up_at(_cell_x, _cell_y)
 #macro TRANSITION_DURATION 1.2   // seconds for the sprite to travel fully off the left to fully off the right
 #macro TRANSITION_DEPTH -10000   // GUI draw depth - lower than anything else so it's always on top
 
+// --- level finish (see o_goal, o_level_complete) ---
+// TEMP: o_goal uses its own placeholder sprite (spr_goal, a checkered flag) instead of tileset art.
+// stepping onto it ends the level: the player stops, and o_level_complete pops a banner over
+// everything. ENTER / SPACE / ESC then leaves the level the same way ESC does mid-level (level_exit).
+#macro LEVEL_COMPLETE_POP_TIME 0.25 // seconds for the banner to grow in
+#macro LEVEL_COMPLETE_DEPTH (TRANSITION_DEPTH + 1) // just under the death wipe
+
+// leaves the current level: back to the editor from a playtest, otherwise back to the menu.
+// o_music isn't persistent but its sound keeps playing across rooms, so stop it here
+function level_exit()
+{
+    audio_stop_sound(snd_music);
+    room_goto(room == rm_playtest ? rm_editor : rm_menu);
+}
+
 // --- pickup bobbing (o_key and o_checkpoint) ---
 // keys and checkpoints float up and down on a real-time clock of their own, not the beat.
 // the offset is rounded to whole pixels so the pixel art doesn't shimmer.

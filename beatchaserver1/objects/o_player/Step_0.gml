@@ -1,3 +1,11 @@
+// --- leaving the level: ESC any time, or ENTER / SPACE once it's finished (see level_exit) ---
+if (keyboard_check_pressed(vk_escape)
+    || (finished && (keyboard_check_pressed(vk_enter) || keyboard_check_pressed(vk_space))))
+{
+    level_exit();
+    exit;
+}
+
 // --- heading: pressing a direction updates it immediately (the premove), and it
 // keeps being used every beat after that -- no need to hold or re-press the key ---
 if (keyboard_check_pressed(ord("A")) || keyboard_check_pressed(vk_left))  { dir_x = -1; dir_y =  0; }
@@ -5,8 +13,8 @@ if (keyboard_check_pressed(ord("D")) || keyboard_check_pressed(vk_right)) { dir_
 if (keyboard_check_pressed(ord("W")) || keyboard_check_pressed(vk_up))    { dir_x =  0; dir_y = -1; }
 if (keyboard_check_pressed(ord("S")) || keyboard_check_pressed(vk_down))  { dir_x =  0; dir_y =  1; }
 
-// --- resolve the move exactly on the beat ---
-if (global.beat_new)
+// --- resolve the move exactly on the beat (not once the level's finished - we just stand there) ---
+if (global.beat_new && !finished)
 {
     // always re-anchor the glide to wherever we actually are right now,
     // otherwise a beat with no move replays the previous glide and snaps backwards
@@ -119,6 +127,16 @@ if (global.beat_new)
 				
             }
 
+            // reached the finish: stop right here, the rest of this beat's steps included
+            if (instance_position(move_to_x + GRID_SIZE / 2, move_to_y + GRID_SIZE / 2, o_goal) != noone)
+            {
+                finished = true;
+                dir_x = 0;
+                dir_y = 0;
+                instance_create_depth(0, 0, LEVEL_COMPLETE_DEPTH, o_level_complete);
+                break;
+            }
+
             // landed on a raised spike (also when passing through mid-beat): stop moving
             if (spike_up_at(move_to_x, move_to_y))
             {
@@ -130,7 +148,7 @@ if (global.beat_new)
     }
 
     // standing still (or blocked) on a spike as it rises is just as deadly
-    if (!_dead && spike_up_at(move_to_x, move_to_y)) _dead = true;
+    if (!_dead && !finished && spike_up_at(move_to_x, move_to_y)) _dead = true;
 
     // back to the last checkpoint, instantly and facing nowhere until the next key press
     if (_dead)
