@@ -18,6 +18,9 @@ var _last_row  = min(global.editor_rows - 1, (_sy + map_view_h) div _size);
 // tiles first, each recoloured with its own colours (the border always uses the defaults)...
 level_draw_cells(_first_row, _last_row, -_sy, _beat, map_x);
 
+// TEXT pieces, centred on their cells (the one being typed is drawn further down, with its caret)
+level_draw_texts(_first_row, _last_row, -_sy, _beat, map_x, is_array(text_edit) ? text_edit[0] : -1, is_array(text_edit) ? text_edit[1] : -1);
+
 // the START tile (not recoloured)
 if (is_array(global.editor_start))
 {
@@ -30,6 +33,14 @@ var _hy = hover_cy * _size - _sy;
 if (mode == EDITOR_MODE_PLACE && hover_cx >= 0 && tab == EDITOR_TAB_INTERACT && placing_start)
 {
     level_draw_start(_hx, _hy, 0.5);
+}
+else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0 && tab == EDITOR_TAB_DECO && placing_text)
+{
+    var _brush = global.editor_colors[_beat];
+    draw_set_alpha(0.5);
+    draw_set_color(_brush[0]);
+    level_draw_text_pixel(_hx + _size / 2, _hy + _size / 2, "Aa");
+    draw_set_alpha(1);
 }
 else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0)
 {
@@ -95,6 +106,20 @@ if (box_dragging)
     draw_rectangle(_x1, _y1, _x2, _y2, false);
     draw_set_alpha(1);
     draw_rectangle(_x1, _y1, _x2, _y2, true);
+}
+
+// the TEXT piece being typed: what's typed so far plus a caret, centred on its cell (outlined), in
+// its colours (the brush's for a new one)
+if (is_array(text_edit))
+{
+    var _ex = map_x + text_edit[0] * _size;
+    var _ey = text_edit[1] * _size - _sy;
+    var _ec = is_text_at(text_edit[0], text_edit[1]) ? level_cell_set_beat(text_edit[0], text_edit[1], _beat) : global.editor_colors[_beat];
+    var _caret = ((current_time div 500) mod 2 == 0) ? "|" : " ";
+    draw_set_color(EDITOR_UI_FG);
+    draw_rectangle(_ex, _ey, _ex + _size - 1, _ey + _size - 1, true);
+    draw_set_color(_ec[0]);
+    level_draw_text_pixel(_ex + _size / 2, _ey + _size / 2, keyboard_string + _caret);
 }
 
 // hovered cell
@@ -310,7 +335,7 @@ if (!colors_open())
         var _tx = slot_x(_slot) + 1;
         var _ty = slot_y(_slot) + 1;
         if (tab == EDITOR_TAB_WALLS)            draw_sheet_tile(palette[_i].tile, _tx, _ty);
-        else if (tab == EDITOR_TAB_DECO)        draw_deco(deco_palette[_i].deco, _tx, _ty);
+        else if (tab == EDITOR_TAB_DECO)        { if (deco_palette[_i].deco >= 0) draw_deco(deco_palette[_i].deco, _tx, _ty); }
         else if (interact_palette[_i].dir >= 0) draw_interact(interact_palette[_i].dir, _tx, _ty, 1, _beat);
     }
     shader_reset();
@@ -324,6 +349,8 @@ if (!colors_open())
 
         // START (not recoloured)
         if (tab == EDITOR_TAB_INTERACT && interact_palette[_i].dir < 0) level_draw_start(_sx + 1, _sy2 + 1);
+        // TEXT (plain text, so drawn with the shader off)
+        if (tab == EDITOR_TAB_DECO && deco_palette[_i].deco < 0) { draw_set_color(EDITOR_UI_FG); level_draw_text_pixel(_sx + slot_size / 2, _sy2 + slot_size / 2, "Aa"); }
 
         if (palette_is_picked(_i))
         {

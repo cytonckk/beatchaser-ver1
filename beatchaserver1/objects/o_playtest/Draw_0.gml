@@ -4,6 +4,7 @@
 scr_tiles_pulse_begin();
 var _beat = global.beat_in_measure - 1;
 level_draw_cells(0, global.editor_rows - 1, 0, _beat, 0, true);
+level_draw_texts(0, global.editor_rows - 1, 0, _beat); // pixel font, on the same grid as the tiles
 
 // doors, keys and crates come and go / move, so they're drawn where their objects are now: an
 // opened door or picked-up key is gone, a crate is wherever it's been pushed (mid-slide included)

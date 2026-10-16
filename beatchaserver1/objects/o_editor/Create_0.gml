@@ -17,8 +17,9 @@
 // delete it, NEW LEVEL for an empty one; the last one is reopened when the game next starts),
 // IMPORT and EXPORT (a level file anywhere, through a file dialog).
 //
-// a cell holds one piece - a wall, an interactable (conveyor belt, spike, door, key, crate or the START tile)
-// or a decoration - or nothing.
+// a cell holds one piece - a wall, an interactable (conveyor belt, spike, door, key, crate or the START tile),
+// a decoration or a TEXT piece (the last DECO item: click a cell and type, ENTER puts it down. it's
+// drawn centred on its cell in its OL colour; double-click one in EDIT mode to change it) - or nothing.
 // placing a piece replaces whatever was there.
 // every piece has its own outline/base 1/base 2/base 3 colours - one set for each of the 4 beats
 // of the measure, which the playtest swaps between on the beat. the BEAT picker (right panel)
@@ -93,14 +94,17 @@ for (var _dir = 0; _dir <= EDITOR_PIECE_CRATE; _dir++)
 }
 array_push(interact_palette, { dir : -1 });
 
-// DECO palette: every tile in EDITOR_DECO_TILES. deco_pick is the brush (an index into EDITOR_DECO_TILES)
+// DECO palette: every tile in EDITOR_DECO_TILES, then TEXT (deco -1). deco_pick is the brush (an
+// index into EDITOR_DECO_TILES), placing_text is true when TEXT is picked instead
 deco_list    = EDITOR_DECO_TILES;
 deco_pick    = 0;
+placing_text = false;
 deco_palette = [];
 for (var i = 0; i < array_length(deco_list); i++)
 {
     array_push(deco_palette, { deco : i });
 }
+array_push(deco_palette, { deco : -1 });
 
 // palette: one entry per wall style, shown as its standalone piece (column 1). since walls
 // auto-tile, picking a style is all the player needs to do - the column gets worked out per cell
@@ -130,7 +134,7 @@ palette_is_picked = function(_i)
     {
         case EDITOR_TAB_WALLS:    return palette[_i].tile == selected;
         case EDITOR_TAB_INTERACT: return (interact_palette[_i].dir < 0) ? placing_start : (!placing_start && interact_palette[_i].dir == interact_pick);
-        default:                  return deco_palette[_i].deco == deco_pick;
+        default:                  return (deco_palette[_i].deco < 0) ? placing_text : (!placing_text && deco_palette[_i].deco == deco_pick);
     }
 };
 
@@ -145,7 +149,10 @@ palette_pick = function(_i)
             placing_start = (_dir < 0);
             if (!placing_start) interact_pick = _dir;
             break;
-        default: deco_pick = deco_palette[_i].deco; break;
+        default:
+            placing_text = (deco_palette[_i].deco < 0);
+            if (!placing_text) deco_pick = deco_palette[_i].deco;
+            break;
     }
 };
 
@@ -336,7 +343,7 @@ resize_level = function(_cols, _rows)
 
     var _old_cols = global.editor_cols;
     var _old_rows = global.editor_rows;
-    var _layers   = ["editor_map", "editor_interact", "editor_deco", "editor_cell_colors", "editor_cell_group"];
+    var _layers   = ["editor_map", "editor_interact", "editor_deco", "editor_text", "editor_cell_colors", "editor_cell_group"];
 
     for (var i = 0; i < array_length(_layers); i++)
     {
@@ -512,6 +519,7 @@ move_selection = function(_dx, _dy)
                 tile   : global.editor_map[_cx][_cy],
                 dir    : global.editor_interact[_cx][_cy],
                 deco   : global.editor_deco[_cx][_cy],
+                text   : global.editor_text[_cx][_cy],
                 colors : global.editor_cell_colors[_cx][_cy],
                 group  : global.editor_cell_group[_cx][_cy],
             });
@@ -525,6 +533,7 @@ move_selection = function(_dx, _dy)
         global.editor_map[_m.x][_m.y]         = -1;
         global.editor_interact[_m.x][_m.y]    = -1;
         global.editor_deco[_m.x][_m.y]        = -1;
+        global.editor_text[_m.x][_m.y]        = -1;
         global.editor_cell_colors[_m.x][_m.y] = -1;
         global.editor_cell_group[_m.x][_m.y]  = -1;
         sel[_m.x][_m.y] = false;
@@ -537,6 +546,7 @@ move_selection = function(_dx, _dy)
         global.editor_map[_tx][_ty]         = _m.tile;
         global.editor_interact[_tx][_ty]    = _m.dir;
         global.editor_deco[_tx][_ty]        = _m.deco;
+        global.editor_text[_tx][_ty]        = _m.text;
         global.editor_cell_colors[_tx][_ty] = _m.colors;
         global.editor_cell_group[_tx][_ty]  = _m.group;
         sel[_tx][_ty] = true;
@@ -851,8 +861,15 @@ eyedrop = function(_cx, _cy)
     else if (is_deco_at(_cx, _cy))
     {
         tab = EDITOR_TAB_DECO;
+        placing_text = false;
         deco_pick = global.editor_deco[_cx][_cy];
         _i = deco_pick;
+    }
+    else if (is_text_at(_cx, _cy))
+    {
+        tab = EDITOR_TAB_DECO;
+        placing_text = true;
+        _i = array_length(deco_palette) - 1;
     }
     else return;
 
@@ -1026,7 +1043,7 @@ is_interact_at = function(_cx, _cy)
 // anything (wall or interactable) in the cell
 is_filled_at = function(_cx, _cy)
 {
-    return is_wall_at(_cx, _cy) || is_interact_at(_cx, _cy) || is_deco_at(_cx, _cy);
+    return is_wall_at(_cx, _cy) || is_interact_at(_cx, _cy) || is_deco_at(_cx, _cy) || is_text_at(_cx, _cy);
 };
 
 // clockwise: right -> down -> left -> up
@@ -1041,6 +1058,45 @@ is_deco_at = function(_cx, _cy)
     return (global.editor_deco[_cx][_cy] >= 0);
 };
 
+is_text_at = function(_cx, _cy)
+{
+    if (_cx < 0 || _cy < 0 || _cx >= global.editor_cols || _cy >= global.editor_rows) return false;
+    return is_string(global.editor_text[_cx][_cy]);
+};
+
+// --- TEXT pieces: typed straight onto the map ---
+// clicking a cell with TEXT picked (or double-clicking a TEXT piece in EDIT mode) starts typing
+// there: text_edit is [cx, cy] while typing, -1 otherwise, and what's typed is keyboard_string.
+// ENTER or a click puts it down, ESC cancels. nothing changes until then, so undo sees one step
+text_edit       = -1;
+text_last_click = [-1, -1]; // for spotting double-clicks on a TEXT piece in EDIT mode
+text_last_time  = 0;
+
+text_begin = function(_cx, _cy)
+{
+    text_edit       = [_cx, _cy];
+    keyboard_string = is_text_at(_cx, _cy) ? global.editor_text[_cx][_cy] : "";
+    box_dragging    = false;
+};
+
+// puts down what's been typed. empty text removes the piece (or places nothing)
+text_commit = function()
+{
+    if (!is_array(text_edit)) return;
+    var _cx   = text_edit[0];
+    var _cy   = text_edit[1];
+    var _text = string_trim(keyboard_string);
+    text_edit = -1;
+
+    if (_text == "")
+    {
+        if (is_text_at(_cx, _cy)) erase_cell(_cx, _cy);
+        return;
+    }
+    if (!is_text_at(_cx, _cy)) prepare_cell(_cx, _cy, false); // replaces whatever was there, brush colours
+    global.editor_text[_cx][_cy] = _text;
+};
+
 // clears whatever is in the cell, START tile included (re-tiling neighbours if it was a wall)
 erase_cell = function(_cx, _cy)
 {
@@ -1050,6 +1106,7 @@ erase_cell = function(_cx, _cy)
 
     global.editor_interact[_cx][_cy]    = -1;
     global.editor_deco[_cx][_cy]        = -1;
+    global.editor_text[_cx][_cy]        = -1;
     global.editor_cell_group[_cx][_cy]  = -1;
     global.editor_cell_colors[_cx][_cy] = -1;
     select_cell_remove(_cx, _cy);
@@ -1130,9 +1187,10 @@ set_wall = function(_cx, _cy, _tile)
     global.editor_map[_cx][_cy] = _new;
     if (_new >= 0)
     {
-        // a wall replaces a conveyor / decoration / the START tile
+        // a wall replaces a conveyor / decoration / text / the START tile
         global.editor_interact[_cx][_cy] = -1;
         global.editor_deco[_cx][_cy]     = -1;
+        global.editor_text[_cx][_cy]     = -1;
         if (is_start_at(_cx, _cy)) global.editor_start = -1;
     }
 

@@ -20,6 +20,17 @@ if (rename_group >= 0)
     exit;
 }
 
+// --- typing a TEXT piece: while typing, nothing else reacts. ENTER / a click puts it down, ESC cancels ---
+if (is_array(text_edit))
+{
+    hover_cx = -1;
+    hover_cy = -1;
+    if (string_length(keyboard_string) > EDITOR_TEXT_MAX) keyboard_string = string_copy(keyboard_string, 1, EDITOR_TEXT_MAX);
+    if (keyboard_check_pressed(vk_escape)) text_edit = -1;
+    else if (keyboard_check_pressed(vk_enter) || _pressed) text_commit();
+    exit;
+}
+
 // --- the LEVELS popup: while it's open, nothing else reacts ---
 if (lv_open)
 {
@@ -263,7 +274,11 @@ if (mode == EDITOR_MODE_PLACE)
                     if (placing_start) set_start(_cx, _cy);
                     else               set_interact(_cx, _cy, interact_pick);
                     break;
-                case EDITOR_TAB_DECO:     set_deco(_cx, _cy, deco_pick);        break;
+                case EDITOR_TAB_DECO:
+                    // TEXT: a click (not a drag) starts typing there - over an existing one, edits it
+                    if (placing_text) { if (_pressed) text_begin(_cx, _cy); }
+                    else              set_deco(_cx, _cy, deco_pick);
+                    break;
             }
         }
         if (stroke == 2) erase_cell(_cx, _cy);
@@ -276,6 +291,19 @@ if (mode == EDITOR_MODE_PLACE)
 }
 else
 {
+    // double-click a TEXT piece: edit its text
+    if (_pressed && _over_map && is_text_at(_cx, _cy))
+    {
+        if (text_last_click[0] == _cx && text_last_click[1] == _cy && current_time - text_last_time < EDITOR_DOUBLE_CLICK_MS)
+        {
+            text_begin(_cx, _cy);
+            text_last_click = [-1, -1];
+            exit;
+        }
+        text_last_click = [_cx, _cy];
+        text_last_time  = current_time;
+    }
+
     // start a selection box
     if (_pressed && _over_map)
     {

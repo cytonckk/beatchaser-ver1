@@ -147,6 +147,27 @@ function level_draw_start(_x, _y, _alpha = 1)
         EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
 }
 
+// draws the TEXT pieces in map rows _first_row.._last_row (laid out like level_draw_cells), each
+// centred on its cell in its OL colour for beat _beat, in the pixel font (see the end of this file).
+// the cell [_skip_cx, _skip_cy] is left out (the editor draws the one being typed itself). don't
+// call it with sh_tile_recolor set
+function level_draw_texts(_first_row, _last_row, _y_offset, _beat, _x_offset = 0, _skip_cx = -1, _skip_cy = -1)
+{
+    var _size = EDITOR_TILE_SIZE;
+    for (var _cy = max(0, _first_row); _cy <= min(_last_row, global.editor_rows - 1); _cy++)
+    {
+        for (var _cx = 0; _cx < global.editor_cols; _cx++)
+        {
+            var _text = global.editor_text[_cx][_cy];
+            if (!is_string(_text) || (_cx == _skip_cx && _cy == _skip_cy)) continue;
+            var _colors = level_cell_set_beat(_cx, _cy, _beat);
+            draw_set_color(_colors[0]);
+            level_draw_text_pixel(_cx * _size + _x_offset + _size / 2, _cy * _size + _y_offset + _size / 2, _text);
+        }
+    }
+    draw_set_color(c_white);
+}
+
 // draws map rows _first_row.._last_row (border, walls, interact pieces, decorations), each recoloured
 // with its own colours for beat _beat (0-based; the border always uses the defaults). cell
 // (cx, cy) lands at (cx * size + _x_offset, cy * size + _y_offset). doors, keys and crates are left
@@ -205,6 +226,7 @@ function level_to_json()
         map          : global.editor_map,
         interact     : global.editor_interact,
         deco         : global.editor_deco,
+        text         : global.editor_text,
         cell_colors  : global.editor_cell_colors,
         cell_group   : global.editor_cell_group,
         groups       : global.editor_groups,
@@ -225,7 +247,7 @@ function level_from_json(_json)
     if (_data.version > EDITOR_SAVE_VERSION) return "made by a newer version of the game";
 
     // a missing field throws, which counts as a damaged file too
-    var _cols, _rows;
+    var _cols, _rows, _text;
     try
     {
         _cols = _data.cols;
@@ -245,6 +267,22 @@ function level_from_json(_json)
             }
         }
         if (!is_array(_data.groups) || !is_array(_data.brush_colors)) return "damaged level file";
+
+        // TEXT pieces came later - older files don't have the layer, so it starts empty
+        if (variable_struct_exists(_data, "text"))
+        {
+            _text = _data.text;
+            if (!is_array(_text) || array_length(_text) != _cols) return "damaged level file";
+            for (var _cx = 0; _cx < _cols; _cx++)
+            {
+                if (!is_array(_text[_cx]) || array_length(_text[_cx]) != _rows) return "damaged level file";
+            }
+        }
+        else
+        {
+            _text = array_create(_cols);
+            for (var _cx = 0; _cx < _cols; _cx++) _text[_cx] = array_create(_rows, -1);
+        }
         var _start = _data.start;
         if (!(is_array(_start) && array_length(_start) == 2) && _start != -1) return "damaged level file";
     }
@@ -255,6 +293,7 @@ function level_from_json(_json)
     global.editor_map         = _data.map;
     global.editor_interact    = _data.interact;
     global.editor_deco        = _data.deco;
+    global.editor_text        = _text;
     global.editor_cell_colors = _data.cell_colors;
     global.editor_cell_group  = _data.cell_group;
     global.editor_groups      = _data.groups;
@@ -297,10 +336,11 @@ function level_new()
     //   editor_map         - wall tile index (see o_editor)
     //   editor_interact    - conveyor direction (0 right, 1 up, 2 left, 3 down)
     //   editor_deco        - index into EDITOR_DECO_TILES
+    //   editor_text        - a TEXT piece's string
     //   editor_cell_colors - each piece's own colour set
     //   editor_cell_group  - index into editor_groups if the piece is in a group. a grouped piece
     //                        uses its group's colours instead of its own
-    var _layers = ["editor_map", "editor_interact", "editor_deco", "editor_cell_colors", "editor_cell_group"];
+    var _layers = ["editor_map", "editor_interact", "editor_deco", "editor_text", "editor_cell_colors", "editor_cell_group"];
     for (var i = 0; i < array_length(_layers); i++)
     {
         var _layer = array_create(_cols);
@@ -386,4 +426,172 @@ function level_set_last(_name)
     ini_open(EDITOR_SETTINGS_FILE);
     ini_write_string("editor", "last_level", _name);
     ini_close();
+}
+
+// --- the TEXT pieces' pixel font ---
+// a 5x7 pixel font (8 rows, the last for descenders), drawn 1 font pixel = 1 game pixel so text
+// sits on the same pixel grid as the tiles and sprites. it's built in code rather than as a font
+// asset: level_pixel_font_glyphs has one glyph per printable ASCII character (space to ~, in order),
+// each 8 rows of 5 left to right, top to bottom, "#" = pixel. level_pixel_font turns them into a
+// real GameMaker font the first time it's asked for, so draw_text / string_width all work with it
+
+#macro PIXEL_FONT_W 5 // glyph size in px
+#macro PIXEL_FONT_H 8
+#macro PIXEL_FONT_SPACING 1 // px between letters
+
+// the font (made on first use - it draws onto a surface, so call it from a Draw event)
+function level_pixel_font()
+{
+    static _font = -1;
+    if (_font != -1 && font_exists(_font)) return _font;
+
+    var _glyphs = level_pixel_font_glyphs();
+    var _w      = PIXEL_FONT_W;
+    var _h      = PIXEL_FONT_H;
+    var _map    = "";
+    var _sprite = -1;
+    var _surf   = surface_create(_w, _h);
+    var _buf    = buffer_create(_w * _h * 4, buffer_fixed, 1);
+
+    for (var i = 0; i < array_length(_glyphs); i++)
+    {
+        _map += chr(32 + i);
+
+        // white where the glyph has a pixel, clear elsewhere - written straight into the surface, so
+        // it's exactly these pixels (no drawing offsets / filtering to worry about)
+        var _rows = _glyphs[i];
+        buffer_seek(_buf, buffer_seek_start, 0);
+        for (var p = 1; p <= _w * _h; p++)
+        {
+            var _on = (string_char_at(_rows, p) == "#") ? 255 : 0;
+            buffer_write(_buf, buffer_u8, _on);
+            buffer_write(_buf, buffer_u8, _on);
+            buffer_write(_buf, buffer_u8, _on);
+            buffer_write(_buf, buffer_u8, _on);
+        }
+        buffer_set_surface(_buf, _surf, 0);
+
+        if (_sprite < 0) _sprite = sprite_create_from_surface(_surf, 0, 0, _w, _h, false, false, 0, 0);
+        else             sprite_add_from_surface(_sprite, _surf, 0, 0, _w, _h, false, false);
+    }
+
+    buffer_delete(_buf);
+    surface_free(_surf);
+    _font = font_add_sprite_ext(_sprite, _map, false, PIXEL_FONT_SPACING);
+    return _font;
+}
+
+// draws _text in the pixel font, centred on (_x, _y) and snapped to whole pixels so every letter
+// lands on the pixel grid. EDITOR_TEXT_SCALE (a whole number) makes each font pixel that many px.
+// uses the current colour / alpha, and puts the font / alignment back after
+function level_draw_text_pixel(_x, _y, _text)
+{
+    var _s = EDITOR_TEXT_SCALE;
+    draw_set_font(level_pixel_font());
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    draw_text_transformed(round(_x - string_width(_text) * _s / 2), round(_y - string_height(_text) * _s / 2), _text, _s, _s, 0);
+    draw_set_font(-1);
+}
+
+// one string per glyph, space to ~ in ASCII order (see the top of this section)
+function level_pixel_font_glyphs()
+{
+    return [
+        "........................................", // space
+        "..#....#....#....#....#.........#.......", // !
+        ".#.#..#.#...............................", // quote
+        ".#.#..#.#.#####.#.#.#####.#.#..#.#......", // #
+        "..#...#####.#...###...#.#####...#.......", // $
+        "##...##..#...#...#...#...#..##...##.....", // %
+        ".##..#..#.#.#...#...#.#.##..#..##.#.....", // &
+        "..#....#...#............................", // '
+        "...#...#...#....#....#.....#.....#......", // (
+        ".#.....#.....#....#....#...#...#........", // )
+        ".......#..#.#.#.###.#.#.#..#............", // *
+        ".......#....#..#####..#....#............", // +
+        "..........................##....#...#...", // ,
+        "...............#####....................", // -
+        "..........................##...##.......", // .
+        ".........#...#...#...#...#..............", // /
+        ".###.#...##..###.#.###..##...#.###......", // 0
+        "..#...##....#....#....#....#...###......", // 1
+        ".###.#...#....#...#...#...#...#####.....", // 2
+        "#####...#...#.....#.....##...#.###......", // 3
+        "...#...##..#.#.#..#.#####...#....#......", // 4
+        "######....####.....#....##...#.###......", // 5
+        "..##..#...#....####.#...##...#.###......", // 6
+        "#####....#...#...#...#....#....#........", // 7
+        ".###.#...##...#.###.#...##...#.###......", // 8
+        ".###.#...##...#.####....#...#..##.......", // 9
+        "......##...##........##...##............", // :
+        "......##...##........##....#...#........", // ;
+        "...#...#...#...#.....#.....#.....#......", // <
+        "..........#####.....#####...............", // =
+        ".#.....#.....#.....#...#...#...#........", // >
+        ".###.#...#....#...#...#.........#.......", // ?
+        ".###.#...#....#.##.##.#.##.#.#.###......", // @
+        ".###.#...##...#######...##...##...#.....", // A
+        "####.#...##...#####.#...##...#####......", // B
+        ".###.#...##....#....#....#...#.###......", // C
+        "###..#..#.#...##...##...##..#.###.......", // D
+        "######....#....####.#....#....#####.....", // E
+        "######....#....####.#....#....#.........", // F
+        ".###.#...##....#.####...##...#.####.....", // G
+        "#...##...##...#######...##...##...#.....", // H
+        ".###...#....#....#....#....#...###......", // I
+        "..###...#....#....#....#.#..#..##.......", // J
+        "#...##..#.#.#..##...#.#..#..#.#...#.....", // K
+        "#....#....#....#....#....#....#####.....", // L
+        "#...###.###.#.##.#.##...##...##...#.....", // M
+        "#...##...###..##.#.##..###...##...#.....", // N
+        ".###.#...##...##...##...##...#.###......", // O
+        "####.#...##...#####.#....#....#.........", // P
+        ".###.#...##...##...##.#.##..#..##.#.....", // Q
+        "####.#...##...#####.#.#..#..#.#...#.....", // R
+        ".#####....#.....###.....#....#####......", // S
+        "#####..#....#....#....#....#....#.......", // T
+        "#...##...##...##...##...##...#.###......", // U
+        "#...##...##...##...##...#.#.#...#.......", // V
+        "#...##...##...##.#.##.#.##.#.#.#.#......", // W
+        "#...##...#.#.#...#...#.#.#...##...#.....", // X
+        "#...##...##...#.#.#...#....#....#.......", // Y
+        "#####....#...#...#...#...#....#####.....", // Z
+        ".###..#....#....#....#....#....###......", // [
+        ".....#.....#.....#.....#.....#..........", // backslash
+        ".###....#....#....#....#....#..###......", // ]
+        "..#...#.#.#...#.........................", // ^
+        "..............................#####.....", // _
+        ".#.....#.....#..........................", // `
+        "...........###.....#.#####...#.####.....", // a
+        "#....#....#.##.##..##...##...#####......", // b
+        "...........###.#....#....#...#.###......", // c
+        "....#....#.##.##..###...##...#.####.....", // d
+        "...........###.#...#######.....###......", // e
+        "..##..#..#.#...###...#....#....#........", // f
+        "...........#####...##...#.####....#.###.", // g
+        "#....#....#.##.##..##...##...##...#.....", // h
+        "..#........##....#....#....#...###......", // i
+        "...#........##....#....#....#.#..#..##..", // j
+        "#....#....#..#.#.#..##...#.#..#..#......", // k
+        ".##....#....#....#....#....#...###......", // l
+        "..........##.#.#.#.##.#.##...##...#.....", // m
+        "..........#.##.##..##...##...##...#.....", // n
+        "...........###.#...##...##...#.###......", // o
+        "..........####.#...##...#####.#....#....", // p
+        "...........##.##..###...#.####....#....#", // q
+        "..........#.##.##..##....#....#.........", // r
+        "...........###.#.....###.....#####......", // s
+        ".#....#...###...#....#....#..#..##......", // t
+        "..........#...##...##...##..##.##.#.....", // u
+        "..........#...##...##...#.#.#...#.......", // v
+        "..........#...##...##.#.##.#.#.#.#......", // w
+        "..........#...#.#.#...#...#.#.#...#.....", // x
+        "..........#...##...##...#.####....#.###.", // y
+        "..........#####...#...#...#...#####.....", // z
+        "...#...#....#...#.....#....#.....#......", // {
+        "..#....#....#....#....#....#....#.......", // |
+        ".#.....#....#.....#...#....#...#........", // }
+        "...........#...#.#.#...#................", // ~
+    ];
 }

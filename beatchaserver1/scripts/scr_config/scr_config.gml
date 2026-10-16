@@ -315,6 +315,8 @@ function ease_out_elastic(t)
 // the sheet (the shrinking shapes) aren't listed - add them here if they're meant to be placeable.
 // 1-based rows/columns.
 #macro EDITOR_DECO_TILESET deco_tiles
+#macro EDITOR_TEXT_SCALE 1   // size of TEXT pieces (the last DECO item): px per pixel-font pixel - keep it a whole number
+#macro EDITOR_TEXT_MAX   40  // most characters in one TEXT piece
 #macro EDITOR_DECO_TILES [[2, 1], [2, 2], [2, 3], [2, 4], [3, 1], [3, 2], [3, 3], [3, 4], [4, 1], [4, 2], [4, 3], [4, 4], [5, 1], [5, 2], [5, 3], [5, 4], [6, 1]]
 
 // --- level editor colours (see o_editor, sh_tile_recolor) ---
