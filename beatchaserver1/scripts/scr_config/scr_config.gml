@@ -365,6 +365,13 @@ function ease_out_sine(t)
 #macro MENU_ARROW_GAP 2           // px between the button's edge and the arrow
 #macro MENU_ARROW_FRAME_TIME 0.06 // seconds per frame of the fade-out
 
+// --- menu background (see o_menu) ---
+// a level drawn darkened behind the menu buttons. it's an ordinary level file (an included file, in
+// the project's datafiles folder), so to change it: IMPORT it in the editor, edit it, then EXPORT it
+// back over datafiles/menu_background.json. it's centred on the screen - 16x9 cells fills it exactly
+#macro MENU_BG_FILE   "menu_background.json"
+#macro MENU_BG_DARKEN 0.65 // how much black goes over it (0 = full brightness, 1 = hidden)
+
 // --- level editor saving (SAVE / LEVELS / EXPORT / IMPORT, see o_editor and the end of scr_level.gml) ---
 // SAVE writes the level to EDITOR_LEVELS_DIR/<its name>.json in the game's save folder, LEVELS lists
 // everything saved there, and the editor reopens the last one when the game starts.

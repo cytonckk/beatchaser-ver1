@@ -9,8 +9,8 @@
 // BACK and PLAY buttons on its left, the edit panel (SELECT mode) on its right with the BEAT picker
 // (ALL, then < 1..4 >) under it. along the bottom: the BUILD / EDIT mode buttons (Z switches), then
 // the palette with its WALLS / INTERACT / DECO tabs on top (Q / E cycle, arrows page through it).
-// in EDIT mode the colour picker takes the palette's place (click a swatch, drag its R/G/B
-// sliders - the tiles are recoloured by sh_tile_recolor).
+// in EDIT mode the colour picker takes the palette's place (click a swatch, then pick a hue from
+// the strip and a colour from the grid - the tiles are recoloured by sh_tile_recolor).
 // ESC (or BACK) goes back to the menu. PLAY (or P) plays the level in rm_playtest from the START
 // tile (INTERACT tab), ESC there comes back. under PLAY: SAVE (as the level's name, shown top
 // middle), LEVELS (the saved levels: click one to open it, RENAME / X (twice) on its row to rename /
@@ -51,9 +51,12 @@ sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
 
 // the level being edited lives in globals (global.editor_map etc, see level_new in scr_level.gml) so
 // it survives going to the playtest and back. the first time in the editor this session it reopens
-// the last level saved / opened (see the LEVELS list), or starts a new one
-if (!variable_global_exists("editor_cols"))
+// the last level saved / opened (see the LEVELS list), or starts a new one. (it checks its own flag
+// rather than editor_cols, since drawing the menu background can leave the level globals set)
+if (!variable_global_exists("editor_level_ready"))
 {
+    global.editor_level_ready = true;
+
     // SAVE used to write a single file - turn it into a level in the list
     if (file_exists(EDITOR_OLD_SAVE_FILE) && !file_exists(level_path("Level 1")))
     {
@@ -267,14 +270,57 @@ swatch_x        = area_left + 6;
 swatch_y        = slots_y + 4;
 swatch_size     = 14;
 swatch_spacing  = 22;
-selected_color  = 0;  // which colour slot (outline / base 1-3) the sliders are editing
+selected_color  = 0;  // which colour slot (outline / base 1-3) the grid is editing
 btn_reset       = { x : swatch_x, y : swatch_y + 34, w : 40, h : 14 };
-slider_x        = area_right - 104;
-slider_y        = swatch_y + 4; // R, then G and B below it
-slider_spacing  = 14;
-slider_width    = 100;
-slider_height   = 6;
-dragging_slider = -1;  // 0/1/2 = R/G/B while the mouse is held on one
+
+// the colour window, right of the swatches: a grid of colour cells for one hue (saturation goes up
+// left to right, brightness down top to bottom - the left column is white..greys..black), and a
+// strip of hues beside it that picks which hue the grid shows. both are in steps, not every colour
+grid_cols       = 16;  // saturation steps
+grid_rows       = 8;   // brightness steps
+grid_cell_w     = 8;
+grid_cell_h     = 6;
+hue_steps       = 12;  // 30 degrees apart: red, orange, yellow, ... magenta, rose
+hue_w           = 10;
+hue_cell_h      = (grid_rows * grid_cell_h) div hue_steps; // the strip is as tall as the grid
+hue_x           = area_right - hue_w;
+grid_x          = hue_x - 4 - grid_cols * grid_cell_w;
+grid_y          = swatch_y;
+picker_hue      = 0;   // which hue step the grid shows (kept when a grey is picked, which has no hue)
+dragging_picker = -1;  // 0 = the grid, 1 = the hue strip, while the mouse is held on one
+
+// the colour of grid cell (_col, _row) for hue step _hue (picker_hue if left out)
+grid_cell_color = function(_col, _row, _hue = picker_hue)
+{
+    return make_colour_hsv(hue_step_value(_hue), round(255 * _col / (grid_cols - 1)), round(255 * (1 - _row / (grid_rows - 1))));
+};
+
+// hue step _i as a GameMaker hue (0-255)
+hue_step_value = function(_i)
+{
+    return round(255 * _i / hue_steps);
+};
+
+// the grid cell nearest colour _c, as [col, row]
+grid_nearest = function(_c)
+{
+    return [round(colour_get_saturation(_c) / 255 * (grid_cols - 1)), round((1 - colour_get_value(_c) / 255) * (grid_rows - 1))];
+};
+
+// points the hue strip at colour _c's hue - unless it's a grey or black, which has none. a colour
+// from the grid goes to the hue it was picked from (a dark cell's hue doesn't survive the trip
+// through RGB exactly, so reading it back could land on the next hue over)
+sync_picker_hue = function(_c)
+{
+    if (colour_get_saturation(_c) == 0 || colour_get_value(_c) == 0) return;
+
+    var _cell = grid_nearest(_c);
+    for (var i = 0; i < hue_steps; i++)
+    {
+        if (grid_cell_color(_cell[0], _cell[1], i) == _c) { picker_hue = i; return; }
+    }
+    picker_hue = round(colour_get_hue(_c) / 255 * hue_steps) mod hue_steps;
+};
 
 // right of the map: the BEAT picker (ALL, then < 1..4 >), at the bottom of the panel in every mode
 edit_beat       = -1; // which beat's colours the picker edits (0-based), or -1 for ALL of them
@@ -776,7 +822,7 @@ level_is_dirty = function()
 // the history is snapshots of the whole level as JSON, kept in globals so a playtest doesn't wipe
 // it. history_base is the level as it was after the last change. history_check (run at the top of
 // the Step event once the mouse is let go, after any input) spots a change by comparing against it,
-// so a whole paint stroke / slider drag / box move is one step. it also keeps the * (dirty) up to date
+// so a whole paint stroke / colour drag / box move is one step. it also keeps the * (dirty) up to date
 history_pending = false; // there's been input since the last check
 
 history_reset = function()
@@ -950,7 +996,7 @@ levels_open = function()
     lv_confirm = "";
     lv_rename  = "";
     box_dragging    = false;
-    dragging_slider = -1;
+    dragging_picker = -1;
 };
 
 // opens saved level _name (or a new empty level if _name is "<new>"). with unsaved changes it only

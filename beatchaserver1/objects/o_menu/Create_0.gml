@@ -17,6 +17,11 @@ display_set_gui_size(camera_get_view_width(view_camera[0]), camera_get_view_heig
 if (!variable_global_exists("menu_prev_room"))   global.menu_prev_room   = undefined;
 if (!variable_global_exists("menu_last_target")) global.menu_last_target = undefined;
 
+// the background level (MENU_BG_* in scr_config.gml), drawn in the Draw event. depth 50 puts it
+// over the room's background colour (depth 100) but under the buttons (depth 0)
+bg_level = level_load_separate(MENU_BG_FILE); // undefined if it's missing, then there's just black
+depth    = 50;
+
 page_title  = "";
 page_header = -1; // sprite drawn above the title on filler pages, -1 = none
 page_lines  = [];

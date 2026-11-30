@@ -31,6 +31,7 @@
     {"name":"spr_transition","order":14,"path":"sprites/spr_transition/spr_transition.yy",},
     {"name":"ui_sprites","order":5,"path":"sprites/ui_sprites/ui_sprites.yy",},
     {"name":"YAY","order":6,"path":"sprites/YAY/YAY.yy",},
+    {"name":"font","order":6,"path":"tilesets/font/font.yy",},
     {"name":"TileSet1","order":4,"path":"tilesets/TileSet1/TileSet1.yy",},
   ],
 }

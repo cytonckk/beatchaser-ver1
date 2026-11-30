@@ -399,29 +399,51 @@ else
     var _sel = _colors[selected_color];
     if (_enabled)
     {
-        // the sliders are the one place colour stays, since they're showing the colour being made
-        var _rgb   = [colour_get_red(_sel), colour_get_green(_sel), colour_get_blue(_sel)];
-        var _label = ["R", "G", "B"];
-        var _tint  = [c_red, c_lime, c_blue];
+        // the colour window is the one place colour stays, since it's showing the colours to pick from
+        var _grid_w = grid_cols * grid_cell_w;
+        var _grid_h = grid_rows * grid_cell_h;
+        var _hue_h  = hue_steps * hue_cell_h;
+        draw_set_color(EDITOR_UI_DIM);
+        draw_rectangle(grid_x - 1, grid_y - 1, grid_x + _grid_w, grid_y + _grid_h, false);
+        draw_rectangle(hue_x - 1, grid_y - 1, hue_x + hue_w, grid_y + _hue_h, false);
 
-        for (var i = 0; i < 3; i++)
+        // the grid for the current hue, the cell holding the edited colour (if it's one of them) outlined
+        var _pick = [-1, -1];
+        for (var _col = 0; _col < grid_cols; _col++)
         {
-            var _by = slider_y + i * slider_spacing;
-            var _fill = slider_x + slider_width * _rgb[i] / 255;
-
-            ui_text_center(slider_x - 6, _by + slider_height / 2, _label[i], 1, EDITOR_UI_MID);
-
-            draw_set_color(make_color_rgb(40, 40, 40));
-            draw_rectangle(slider_x, _by, slider_x + slider_width, _by + slider_height, false);
-            draw_set_color(_tint[i]);
-            draw_rectangle(slider_x, _by, _fill, _by + slider_height, false);
-            draw_set_color(EDITOR_UI_FG);
-            draw_rectangle(_fill - 1, _by - 1, _fill, _by + slider_height + 1, false);
+            for (var _row = 0; _row < grid_rows; _row++)
+            {
+                var _gc = grid_cell_color(_col, _row);
+                var _gx = grid_x + _col * grid_cell_w;
+                var _gy = grid_y + _row * grid_cell_h;
+                draw_rectangle_color(_gx, _gy, _gx + grid_cell_w - 1, _gy + grid_cell_h - 1, _gc, _gc, _gc, _gc, false);
+                if (_gc == _sel) _pick = [_col, _row];
+            }
         }
+        if (_pick[0] >= 0)
+        {
+            var _px = grid_x + _pick[0] * grid_cell_w;
+            var _py = grid_y + _pick[1] * grid_cell_h;
+            draw_set_color(EDITOR_UI_BG);
+            draw_rectangle(_px - 1, _py - 1, _px + grid_cell_w, _py + grid_cell_h, true);
+            draw_set_color(EDITOR_UI_FG);
+            draw_rectangle(_px - 2, _py - 2, _px + grid_cell_w + 1, _py + grid_cell_h + 1, true);
+        }
+
+        // the hue strip, full colour, the grid's hue outlined
+        for (var i = 0; i < hue_steps; i++)
+        {
+            var _hc = make_colour_hsv(hue_step_value(i), 255, 255);
+            var _hy = grid_y + i * hue_cell_h;
+            draw_rectangle_color(hue_x, _hy, hue_x + hue_w - 1, _hy + hue_cell_h - 1, _hc, _hc, _hc, _hc, false);
+        }
+        var _hue_y = grid_y + picker_hue * hue_cell_h;
+        draw_set_color(EDITOR_UI_FG);
+        draw_rectangle(hue_x - 2, _hue_y - 1, hue_x + hue_w + 1, _hue_y + hue_cell_h, true);
     }
     else
     {
-        ui_text_center(slider_x + slider_width / 2, slider_y + slider_spacing, "select something to recolour it", 1, EDITOR_UI_MID, slider_width + 10);
+        ui_text_center(grid_x + grid_cols * grid_cell_w / 2, grid_y + grid_rows * grid_cell_h / 2, "select something to recolour it", 1, EDITOR_UI_MID, grid_cols * grid_cell_w);
     }
 
     draw_ui_button(btn_reset, "RESET", false, 1, _enabled);

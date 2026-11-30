@@ -324,6 +324,53 @@ function level_load_file(_path)
     return level_from_json(_json);
 }
 
+// --- levels kept apart from the editor's (like the menu background, see o_menu) ---
+// the drawing functions above read the editor's globals, so a separate level is swapped into them
+// just while it's loaded or drawn, then the editor's own level is put straight back
+
+// the globals that make up a level
+#macro LEVEL_GLOBAL_NAMES ["editor_cols", "editor_rows", "editor_map", "editor_interact", "editor_deco", "editor_text", "editor_cell_colors", "editor_cell_group", "editor_groups", "editor_start", "editor_colors"]
+
+// the level in the globals right now, as a struct (only the globals that exist yet)
+function level_globals_get()
+{
+    var _names = LEVEL_GLOBAL_NAMES;
+    var _level = {};
+    for (var i = 0; i < array_length(_names); i++)
+    {
+        if (variable_global_exists(_names[i])) _level[$ _names[i]] = variable_global_get(_names[i]);
+    }
+    return _level;
+}
+
+// puts a struct from level_globals_get / level_load_separate back into the globals
+function level_globals_set(_level)
+{
+    var _names = variable_struct_get_names(_level);
+    for (var i = 0; i < array_length(_names); i++) variable_global_set(_names[i], _level[$ _names[i]]);
+}
+
+// loads the level in _path without replacing the editor's. returns it as a struct for
+// level_draw_separate, or undefined if it couldn't be loaded
+function level_load_separate(_path)
+{
+    var _editor = level_globals_get();
+    var _error  = level_load_file(_path);
+    var _level  = (_error == "") ? level_globals_get() : undefined;
+    level_globals_set(_editor);
+    return _level;
+}
+
+// draws a level from level_load_separate with its top-left corner at (_x, _y), on beat _beat (0-based)
+function level_draw_separate(_level, _x, _y, _beat = 0)
+{
+    var _editor = level_globals_get();
+    level_globals_set(_level);
+    level_draw_cells(0, global.editor_rows - 1, _y, _beat, _x);
+    level_draw_texts(0, global.editor_rows - 1, _y, _beat, _x);
+    level_globals_set(_editor);
+}
+
 // replaces the current level with an empty, default-sized one (brush colours back to the defaults)
 function level_new()
 {

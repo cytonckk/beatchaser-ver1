@@ -249,7 +249,7 @@ var _cy = clamp(floor((_my + round(scroll_y)) / EDITOR_TILE_SIZE), 0, global.edi
 // the map runs behind the side panels, but not under the buttons on them
 var _over_ui  = (_mx >= panel_x - 4) || (_mx < ui_side - 4 && _my < btn_export.y + btn_export.h + 2);
 var _over_map = (_mx >= map_x && _mx < map_x + map_width && _my >= max(0, -round(scroll_y)) && _my < min(map_view_h, map_height - round(scroll_y))
-                 && !_over_ui && dragging_slider < 0);
+                 && !_over_ui && dragging_picker < 0);
 
 if (_over_map && !is_border_cell(_cx, _cy))
 {
@@ -424,15 +424,9 @@ if (_pressed && colors_open())
 
     if (!is_undefined(_colors))
     {
-        // grab a slider (hit area is a little bigger than the bar so it's easy to click)
-        for (var i = 0; i < 3; i++)
-        {
-            var _by = slider_y + i * slider_spacing;
-            if (point_in_rectangle(_mx, _my, slider_x - 2, _by - 3, slider_x + slider_width + 2, _by + slider_height + 2))
-            {
-                dragging_slider = i;
-            }
-        }
+        // grab the colour grid or the hue strip
+        if (point_in_rectangle(_mx, _my, grid_x, grid_y, grid_x + grid_cols * grid_cell_w - 1, grid_y + grid_rows * grid_cell_h - 1)) dragging_picker = 0;
+        if (point_in_rectangle(_mx, _my, hue_x, grid_y, hue_x + hue_w - 1, grid_y + hue_steps * hue_cell_h - 1))                      dragging_picker = 1;
 
         if (rect_hit(_mx, _my, btn_reset))
         {
@@ -442,13 +436,31 @@ if (_pressed && colors_open())
     }
 }
 
-if (!mouse_check_button(mb_left) || is_undefined(_colors) || !colors_open()) dragging_slider = -1;
+if (!mouse_check_button(mb_left) || is_undefined(_colors) || !colors_open()) dragging_picker = -1;
 
-if (dragging_slider >= 0)
+if (dragging_picker == 0)
 {
-    var _value = round(clamp((_mx - slider_x) / slider_width, 0, 1) * 255);
-    var _c     = _colors[view_beat()][selected_color];
-    var _rgb   = [colour_get_red(_c), colour_get_green(_c), colour_get_blue(_c)];
-    _rgb[dragging_slider] = _value;
-    picker_set(selected_color, make_color_rgb(_rgb[0], _rgb[1], _rgb[2]));
+    // the cell under the mouse (dragging off the edge sticks to the nearest one)
+    var _col = clamp(floor((_mx - grid_x) / grid_cell_w), 0, grid_cols - 1);
+    var _row = clamp(floor((_my - grid_y) / grid_cell_h), 0, grid_rows - 1);
+    picker_set(selected_color, grid_cell_color(_col, _row));
+}
+else if (dragging_picker == 1)
+{
+    // a new hue: the colour moves to the same cell of the new hue's grid (greys have no hue, so stay)
+    picker_hue = clamp(floor((_my - grid_y) / hue_cell_h), 0, hue_steps - 1);
+    var _c = _colors[view_beat()][selected_color];
+    if (colour_get_saturation(_c) > 0 && colour_get_value(_c) > 0)
+    {
+        var _cell = grid_nearest(_c);
+        picker_set(selected_color, grid_cell_color(_cell[0], _cell[1]));
+    }
+}
+else if (!is_undefined(_colors) && colors_open())
+{
+    // otherwise keep the hue strip on the edited colour's hue (another slot / wall / beat, an
+    // undo..), unless it's already in the grid being shown
+    var _c    = _colors[view_beat()][selected_color];
+    var _cell = grid_nearest(_c);
+    if (grid_cell_color(_cell[0], _cell[1]) != _c) sync_picker_hue(_c);
 }
