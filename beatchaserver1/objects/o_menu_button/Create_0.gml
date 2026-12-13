@@ -7,6 +7,8 @@ target_room = undefined; // room this button goes to when pressed
 label       = "";        // text drawn on top of the sprite (for blank buttons like BACK)
 is_default  = false;     // selected when the room opens, unless coming back from a button's room
 has_arrow   = false;     // o_menu points its arrow at this button while it's selected (big buttons)
+on_press    = undefined; // method(_mx) run instead of changing room when pressed (o_option rows)
+on_adjust   = undefined; // method(_dir) run for left / right while selected, instead of moving (o_option rows)
 
 // --- hover expansion (see MENU_EXPAND_* in scr_config.gml) ---
 // a child with a wide_sprite grows into it while selected. any button to the right of it in the

@@ -10,7 +10,7 @@
 
 // --- "tiles" wall layer beat pulse (see scr_tiles_pulse.gml) ---
 // the tiles room layer flashes a light white glow synced to the music. tweak these to change the feel:
-#macro WALL_PULSE_ENABLED true        // master on/off switch
+#macro WALL_PULSE_ENABLED settings_flashes() // master on/off switch - the FLASHES setting (see scr_profile.gml)
 #macro WALL_PULSE_EVERY_OTHER_BEAT false // false = pulse on every beat, true = only every 2nd beat
 #macro WALL_PULSE_STRENGTH 2       // 0..1, how bright the flash is at the instant the beat lands
 #macro WALL_PULSE_DECAY 6             // higher = the flash fades out faster after the beat lands
@@ -168,12 +168,15 @@ function spike_up_at(_cell_x, _cell_y)
 #macro LEVEL_COMPLETE_POP_TIME 0.25 // seconds for the banner to grow in
 #macro LEVEL_COMPLETE_DEPTH (TRANSITION_DEPTH + 1) // just under the death wipe
 
-// leaves the current level: back to the editor from a playtest, otherwise back to the menu.
+// leaves the current level: back to the editor from a playtest, otherwise back to the level select
+// world (standing on the level's node again, see o_world_player).
 // o_music isn't persistent but its sound keeps playing across rooms, so stop it here
 function level_exit()
 {
     audio_stop_sound(snd_music);
-    room_goto(room == rm_playtest ? rm_editor : rm_menu);
+    if (room == rm_playtest) { room_goto(rm_editor); return; }
+    global.world_returning = true;
+    room_goto(rm_world);
 }
 
 // --- pickup bobbing (o_key and o_checkpoint) ---
@@ -286,6 +289,18 @@ function ease_out_elastic(t)
 #macro EDITOR_TAB_NAMES    ["WALLS", "INTERACT", "DECO"]
 #macro EDITOR_PALETTE_ROWS 3          // rows of palette slots in the bottom bar (more items go on extra pages)
 
+// --- level editor layers (see o_editor and the layer functions in scr_level.gml) ---
+// a level is 3 stacked layers, drawn back to front, each holding one piece per cell. MAIN is the
+// gameplay layer: its walls are solid and it's the only one that takes INTERACT pieces and the START
+// tile. BACK and FRONT are just looks - walls (no collision), decorations and TEXT - drawn behind
+// MAIN, and in front of everything (the player included) in the playtest
+#macro EDITOR_LAYER_BACK  0
+#macro EDITOR_LAYER_MAIN  1
+#macro EDITOR_LAYER_FRONT 2
+#macro EDITOR_LAYER_COUNT 3
+#macro EDITOR_LAYER_NAMES ["BACK", "MAIN", "FRONT"]
+#macro EDITOR_LAYER_DIM_ALPHA 0.3     // while editing BACK or FRONT, the other layers are drawn this faint
+
 // --- level editor interactables (INTERACT tab, see o_editor) ---
 // global.editor_interact holds one piece per cell: a conveyor belt (0 right, 1 up, 2 left, 3 down -
 // R rotates clockwise, right -> down -> left -> up), or a spike, door, key or crate (the
@@ -382,5 +397,5 @@ function ease_out_sine(t)
 #macro EDITOR_LEVEL_NAME_MAX 20
 #macro EDITOR_UNDO_MAX       50                 // undo steps kept (each is a copy of the whole level)
 #macro EDITOR_LIST_CONFIRM_MS 3000             // how long "SURE?" (delete) / "click again" (unsaved changes) waits
-#macro EDITOR_SAVE_VERSION 1
+#macro EDITOR_SAVE_VERSION 2 // 2: BACK / FRONT layers (version 1 files open with them empty)
 #macro EDITOR_FILE_FILTER  "Beatchaser level|*.json"

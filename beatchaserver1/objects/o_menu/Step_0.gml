@@ -35,7 +35,7 @@ if (mouse_check_button_released(mb_left))
 {
     var _was_pressed = pressed;
     pressed = noone;
-    if (_was_pressed != noone && _was_pressed == hovered) { go_room(_was_pressed.target_room); exit; }
+    if (_was_pressed != noone && _was_pressed == hovered) { press_button(_was_pressed, mouse_x); exit; }
 }
 
 // --- keyboard ---
@@ -55,6 +55,13 @@ if (selected == noone && (_dx != 0 || _dy != 0 || _confirm))
     _dx = 0; _dy = 0; _confirm = false;
 }
 
+// left / right on an option row changes its value instead of moving off it
+if (_dx != 0 && selected != noone && !is_undefined(selected.on_adjust))
+{
+    selected.on_adjust(_dx);
+    _dx = 0;
+}
+
 if ((_dx != 0 || _dy != 0) && selected != noone)
 {
     var _next = button_in_direction(selected, _dx, _dy);
@@ -63,7 +70,7 @@ if ((_dx != 0 || _dy != 0) && selected != noone)
 
 if (_confirm && selected != noone)
 {
-    go_room(selected.target_room);
+    press_button(selected, undefined);
     exit;
 }
 

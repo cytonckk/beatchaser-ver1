@@ -1,3 +1,5 @@
+save_get(); // loads the save file and applies the volume settings, the first time
+
 // disable bilinear filtering so pixel art stays crisp when the viewport is scaled
 gpu_set_texfilter(false);
 

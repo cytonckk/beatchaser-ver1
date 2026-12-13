@@ -1,7 +1,8 @@
-// --- menu controller (rm_menu and the filler page rooms) ---
+// --- menu controller (rm_menu and the page rooms) ---
 // the buttons are o_btn_* instances placed in the room (see o_menu_button). this object picks and
-// presses them, and on the filler rooms (features that don't exist yet) draws the button that
-// opened the page, a description and a COMING SOON note.
+// presses them, and draws each page's text: the PROFILE (rm_account), SETTINGS and ACHIEVEMENTS
+// pages, and on rm_online (not reachable for now) the button that opened it with a COMING SOON note.
+// the PROFILE / SETTINGS rows are o_option children placed in the room: left / right change them.
 // mouse: hover to pick, click to press. keyboard: arrows / WASD to pick, enter / space to press,
 // escape / backspace to go back to rm_menu (or quit, from rm_menu itself).
 
@@ -17,6 +18,8 @@ display_set_gui_size(camera_get_view_width(view_camera[0]), camera_get_view_heig
 if (!variable_global_exists("menu_prev_room"))   global.menu_prev_room   = undefined;
 if (!variable_global_exists("menu_last_target")) global.menu_last_target = undefined;
 
+save_get(); // loads the save file and applies the settings, the first time
+
 // the background level (MENU_BG_* in scr_config.gml), drawn in the Draw event. depth 50 puts it
 // over the room's background colour (depth 100) but under the buttons (depth 0)
 bg_level = level_load_separate(MENU_BG_FILE); // undefined if it's missing, then there's just black
@@ -28,10 +31,10 @@ page_lines  = [];
 
 switch (room)
 {
-    case rm_online:       page_title = "ONLINE";       page_header = spr_btn_online;       page_lines = ["Play levels made by", "other players."]; break;
-    case rm_account:      page_title = "ACCOUNT";      page_header = spr_btn_account;      page_lines = ["Sign in and manage", "your profile."];   break;
-    case rm_settings:     page_title = "SETTINGS";     page_header = spr_btn_settings;     page_lines = ["Audio, video and", "control options."]; break;
-    case rm_achievements: page_title = "ACHIEVEMENTS"; page_header = spr_btn_achievements; page_lines = ["Track your unlocks", "and progress."];   break;
+    case rm_online:       page_title = "ONLINE";       page_header = spr_btn_online; page_lines = ["Play levels made by", "other players."]; break;
+    case rm_account:      page_title = "PROFILE";      break;
+    case rm_settings:     page_title = "SETTINGS";     break;
+    case rm_achievements: page_title = "ACHIEVEMENTS"; break;
 }
 
 selected = noone; // picked in the first Step, once every button's Create has run. goes back to
@@ -62,18 +65,35 @@ mouse_prev_y = mouse_y;
 
 // the button to start on: the one leading to the menu room we just came from (BACK from a filler
 // page), else the one pressed last time we left this room (back from the editor / game), else the
-// is_default one, else any
+// topmost is_default one, else any. pages with option rows (SETTINGS, PROFILE) start on the top row
 function default_button()
 {
+    if (instance_exists(o_option))
+    {
+        var _top = noone;
+        with (o_option) if (_top == noone || y < _top.y) _top = id;
+        return _top;
+    }
+
     var _came_back = (global.menu_prev_room == room);
     var _result    = noone;
     var _fallback  = instance_find(o_menu_button, 0);
+    var _default   = noone;
     with (o_menu_button)
     {
-        if (target_room == global.menu_prev_room || (_came_back && target_room == global.menu_last_target)) { _result = id; break; }
-        if (is_default) _fallback = id;
+        if (target_room != noone && (target_room == global.menu_prev_room || (_came_back && target_room == global.menu_last_target))) { _result = id; break; }
+        if (is_default && (_default == noone || y < _default.y)) _default = id;
     }
-    return (_result != noone) ? _result : _fallback;
+    if (_result != noone) return _result;
+    return (_default != noone) ? _default : _fallback;
+}
+
+// a button was clicked / confirmed: option rows (o_option) do their own thing, the rest change room.
+// _mx is the mouse x for a click, undefined for the keyboard
+function press_button(_btn, _mx)
+{
+    if (!is_undefined(_btn.on_press)) { _btn.on_press(_mx); return; }
+    go_room(_btn.target_room);
 }
 
 // the closest button from _from in direction (_dx, _dy), or noone. buttons off to the side of
@@ -100,6 +120,7 @@ function button_in_direction(_from, _dx, _dy)
 
 function go_room(_room)
 {
+    if (_room == rm_editor) achievement_unlock("architect");
     global.menu_prev_room   = room;
     global.menu_last_target = _room;
     room_goto(_room);

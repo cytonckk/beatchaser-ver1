@@ -6,11 +6,8 @@ else if (dir_x == -1) _facing_col = PLAYER_COL_LEFT;
 else if (dir_y == 1)  _facing_col = PLAYER_COL_DOWN;
 else if (dir_y == -1) _facing_col = PLAYER_COL_UP;
 
-var _col  = _facing_col + anim_frame;
-var _left = (_col - 1) * TILESET_TILE_SIZE;
-var _top  = (PLAYER_TILE_ROW - 1) * TILESET_TILE_SIZE;
-
-draw_sprite_part(TILESET_SPRITE, 0, _left, _top, TILESET_TILE_SIZE, TILESET_TILE_SIZE, x, y);
+// in the skin picked on the PROFILE page (see player_skins() in scr_profile.gml)
+player_skin_draw(_facing_col, anim_frame, x, y);
 
 // --- heading indicator: shows the direction you'll step in on the next beat ---
 if (dir_x != 0 || dir_y != 0)

@@ -19,7 +19,7 @@ draw_set_color(c_white);
 draw_text_transformed(_gui_w / 2, _gui_h / 2 - 8, "LEVEL COMPLETE", _scale, _scale, 0);
 
 draw_set_color(c_gray);
-var _back = (room == rm_playtest) ? "ENTER - back to editor" : "ENTER - back to menu";
+var _back = (room == rm_playtest) ? "ENTER - back to editor" : "ENTER - back to world";
 draw_text_transformed(_gui_w / 2, _gui_h / 2 + 10, _back, EDITOR_UI_TEXT_SCALE, EDITOR_UI_TEXT_SCALE, 0);
 
 draw_set_halign(fa_left);

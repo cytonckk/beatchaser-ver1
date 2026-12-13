@@ -15,22 +15,30 @@ draw_rectangle(0, 0, _gui_w, _gui_h, false);
 var _first_row = max(0, _sy div _size);
 var _last_row  = min(global.editor_rows - 1, (_sy + map_view_h) div _size);
 
-// tiles first, each recoloured with its own colours (the border always uses the defaults)...
-level_draw_cells(_first_row, _last_row, -_sy, _beat, map_x);
+// tiles first, layer by layer back to front, each piece recoloured with its own colours (the border
+// always uses the defaults) and then its TEXT pieces (the one being typed is drawn further down,
+// with its caret). while BACK or FRONT is being edited, the other layers are faint...
+for (var _layer = 0; _layer < EDITOR_LAYER_COUNT; _layer++)
+{
+    var _faint = (global.editor_layer != EDITOR_LAYER_MAIN && _layer != global.editor_layer);
+    level_draw_layer(_layer, _first_row, _last_row, -_sy, _beat, map_x, false, _faint ? EDITOR_LAYER_DIM_ALPHA : 1,
+        is_array(text_edit) ? text_edit[0] : -1, is_array(text_edit) ? text_edit[1] : -1);
+}
 
-// TEXT pieces, centred on their cells (the one being typed is drawn further down, with its caret)
-level_draw_texts(_first_row, _last_row, -_sy, _beat, map_x, is_array(text_edit) ? text_edit[0] : -1, is_array(text_edit) ? text_edit[1] : -1);
-
-// the START tile (not recoloured)
+// the START tile (not recoloured). it's on MAIN, so it's faint like MAIN while editing another layer
 if (is_array(global.editor_start))
 {
-    level_draw_start(map_x + global.editor_start[0] * _size, global.editor_start[1] * _size - _sy);
+    level_draw_start(map_x + global.editor_start[0] * _size, global.editor_start[1] * _size - _sy, layer_allows_interact() ? 1 : EDITOR_LAYER_DIM_ALPHA);
 }
 
 // BUILD mode hover preview: ghost of what the open tab paints, in the brush colours
 var _hx = map_x + hover_cx * _size;
 var _hy = hover_cy * _size - _sy;
-if (mode == EDITOR_MODE_PLACE && hover_cx >= 0 && tab == EDITOR_TAB_INTERACT && placing_start)
+if (tab == EDITOR_TAB_INTERACT && !layer_allows_interact())
+{
+    // nothing to preview - INTERACT pieces can't go on this layer
+}
+else if (mode == EDITOR_MODE_PLACE && hover_cx >= 0 && tab == EDITOR_TAB_INTERACT && placing_start)
 {
     level_draw_start(_hx, _hy, 0.5);
 }
@@ -129,8 +137,10 @@ if (hover_cx >= 0)
     draw_rectangle(_hx, _hy, _hx + _size - 1, _hy + _size - 1, true);
 }
 
-// --- top middle: the level's name, * while it has unsaved changes ---
+// --- top middle: the level's name, * while it has unsaved changes, and the layer if it isn't MAIN ---
+var _layer_names = EDITOR_LAYER_NAMES;
 var _title   = global.editor_level_name + (dirty ? " *" : "");
+if (global.editor_layer != EDITOR_LAYER_MAIN) _title += "  -  " + _layer_names[global.editor_layer] + " LAYER";
 var _title_w = string_width(_title) * EDITOR_UI_TEXT_SCALE;
 draw_set_color(EDITOR_UI_BG);
 draw_rectangle(_gui_w / 2 - _title_w / 2 - 4, 1, _gui_w / 2 + _title_w / 2 + 3, 11, false);
@@ -275,6 +285,12 @@ _draw_arrow(btn_beat_prev, -1);
 _draw_arrow(btn_beat_next, 1);
 ui_text_center((btn_beat_prev.x + btn_beat_prev.w + btn_beat_next.x) / 2, beat_y + 7, (edit_beat < 0) ? "-" : string(edit_beat + 1), 1.5);
 
+// --- right: layer picker, above the BEAT picker - < BACK / MAIN / FRONT > ---
+_draw_arrow(btn_layer_prev, -1);
+_draw_arrow(btn_layer_next, 1);
+ui_text_center((btn_layer_prev.x + btn_layer_prev.w + btn_layer_next.x) / 2, layer_pick_y + btn_layer_prev.h / 2, _layer_names[global.editor_layer],
+    1.25, EDITOR_UI_FG, btn_layer_next.x - btn_layer_prev.x - btn_layer_prev.w - 2);
+
 // --- bottom bar ---
 draw_set_color(EDITOR_UI_BG);
 draw_rectangle(0, bar_top, _gui_w, _gui_h, false);
@@ -336,7 +352,7 @@ if (!colors_open())
         var _ty = slot_y(_slot) + 1;
         if (tab == EDITOR_TAB_WALLS)            draw_sheet_tile(palette[_i].tile, _tx, _ty);
         else if (tab == EDITOR_TAB_DECO)        { if (deco_palette[_i].deco >= 0) draw_deco(deco_palette[_i].deco, _tx, _ty); }
-        else if (interact_palette[_i].dir >= 0) draw_interact(interact_palette[_i].dir, _tx, _ty, 1, _beat);
+        else if (interact_palette[_i].dir >= 0) draw_interact(interact_palette[_i].dir, _tx, _ty, layer_allows_interact() ? 1 : EDITOR_LAYER_DIM_ALPHA, _beat); // faint off MAIN
     }
     shader_reset();
 
@@ -348,7 +364,7 @@ if (!colors_open())
         var _sy2 = slot_y(_slot);
 
         // START (not recoloured)
-        if (tab == EDITOR_TAB_INTERACT && interact_palette[_i].dir < 0) level_draw_start(_sx + 1, _sy2 + 1);
+        if (tab == EDITOR_TAB_INTERACT && interact_palette[_i].dir < 0) level_draw_start(_sx + 1, _sy2 + 1, layer_allows_interact() ? 1 : EDITOR_LAYER_DIM_ALPHA);
         // TEXT (plain text, so drawn with the shader off)
         if (tab == EDITOR_TAB_DECO && deco_palette[_i].deco < 0) { draw_set_color(EDITOR_UI_FG); level_draw_text_pixel(_sx + slot_size / 2, _sy2 + slot_size / 2, "Aa"); }
 

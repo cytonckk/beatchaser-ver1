@@ -86,12 +86,12 @@ function level_recolor_apply(_colors)
 }
 
 // _tile is an index into EDITOR_TILESET: (row - 1) * columns + (column - 1)
-function level_draw_wall(_tile, _x, _y)
+function level_draw_wall(_tile, _x, _y, _alpha = 1)
 {
     var _sheet_columns = sprite_get_width(EDITOR_TILESET) div EDITOR_TILE_SIZE;
     var _left = (_tile mod _sheet_columns) * EDITOR_TILE_SIZE;
     var _top  = (_tile div _sheet_columns) * EDITOR_TILE_SIZE;
-    draw_sprite_part(EDITOR_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y);
+    draw_sprite_part_ext(EDITOR_TILESET, 0, _left, _top, EDITOR_TILE_SIZE, EDITOR_TILE_SIZE, _x, _y, 1, 1, c_white, _alpha);
 }
 
 // _deco is an index into EDITOR_DECO_TILES
@@ -168,17 +168,19 @@ function level_draw_texts(_first_row, _last_row, _y_offset, _beat, _x_offset = 0
     draw_set_color(c_white);
 }
 
-// draws map rows _first_row.._last_row (border, walls, interact pieces, decorations), each recoloured
-// with its own colours for beat _beat (0-based; the border always uses the defaults). cell
-// (cx, cy) lands at (cx * size + _x_offset, cy * size + _y_offset). doors, keys and crates are left
-// out if _skip_movables (the playtest draws those itself). sets and resets sh_tile_recolor itself
-function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0, _skip_movables = false)
+// draws map rows _first_row.._last_row (border, walls, interact pieces, decorations) of the layer in
+// the globals right now (see level_draw_layer to pick one), each recoloured with its own colours
+// for beat _beat (0-based; the border always uses the defaults). cell (cx, cy) lands at
+// (cx * size + _x_offset, cy * size + _y_offset). doors, keys and crates are left out if
+// _skip_movables (the playtest draws those itself), the border if !_border, and everything is
+// drawn at _alpha. sets and resets sh_tile_recolor itself
+function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0, _skip_movables = false, _border = true, _alpha = 1)
 {
     var _size     = EDITOR_TILE_SIZE;
     var _defaults = EDITOR_DEFAULT_COLORS;
 
     shader_set(sh_tile_recolor);
-    for (var _cy = _first_row; _cy <= _last_row; _cy++)
+    for (var _cy = max(0, _first_row); _cy <= min(_last_row, global.editor_rows - 1); _cy++)
     {
         for (var _cx = 0; _cx < global.editor_cols; _cx++)
         {
@@ -187,52 +189,153 @@ function level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset = 0
 
             if (level_is_border(_cx, _cy))
             {
+                if (!_border) continue;
                 level_recolor_apply(_defaults);
-                level_draw_wall(level_border_tile(_cx, _cy), _x, _y);
+                level_draw_wall(level_border_tile(_cx, _cy), _x, _y, _alpha);
             }
             else if (global.editor_deco[_cx][_cy] >= 0)
             {
                 level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
-                level_draw_deco(global.editor_deco[_cx][_cy], _x, _y);
+                level_draw_deco(global.editor_deco[_cx][_cy], _x, _y, _alpha);
             }
             else if (global.editor_interact[_cx][_cy] >= 0)
             {
                 var _piece = global.editor_interact[_cx][_cy];
                 if (_skip_movables && level_is_movable(_piece)) continue;
                 level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
-                level_draw_interact(_piece, _x, _y, 1, _beat);
+                level_draw_interact(_piece, _x, _y, _alpha, _beat);
             }
             else if (global.editor_map[_cx][_cy] >= 0)
             {
                 level_recolor_apply(level_cell_set_beat(_cx, _cy, _beat));
-                level_draw_wall(global.editor_map[_cx][_cy], _x, _y);
+                level_draw_wall(global.editor_map[_cx][_cy], _x, _y, _alpha);
             }
         }
     }
     shader_reset();
 }
 
+// --- layers (BACK / MAIN / FRONT, see EDITOR_LAYER_* in scr_config.gml) ---
+// global.editor_layers holds every layer as a struct of per-cell arrays (LEVEL_LAYER_FIELDS), and
+// global.editor_layer says which one is active. the active layer's arrays are also in the plain
+// globals (global.editor_map = global.editor_layers[active].map etc), which is what all the editing
+// and drawing code reads and writes - so it works on whichever layer is active without knowing
+// layers exist. outside the editor the active layer is always MAIN, so the playtest's walls and
+// pieces are MAIN's. the START tile, groups and brush colours belong to the whole level
+
+// the per-cell arrays one layer has (each is global.editor_<field> while it's the active layer)
+#macro LEVEL_LAYER_FIELDS ["map", "interact", "deco", "text", "cell_colors", "cell_group"]
+
+// a layer with every cell empty
+function level_layer_empty(_cols, _rows)
+{
+    var _fields = LEVEL_LAYER_FIELDS;
+    var _layer  = {};
+    for (var i = 0; i < array_length(_fields); i++)
+    {
+        var _grid = array_create(_cols);
+        for (var _cx = 0; _cx < _cols; _cx++) _grid[_cx] = array_create(_rows, -1);
+        _layer[$ _fields[i]] = _grid;
+    }
+    return _layer;
+}
+
+// writes the active layer's arrays from the plain globals back into global.editor_layers. something
+// that swaps those arrays for new ones (resizing the level) would otherwise leave the layer stale
+function level_layer_store()
+{
+    var _fields = LEVEL_LAYER_FIELDS;
+    var _layer  = global.editor_layers[global.editor_layer];
+    for (var i = 0; i < array_length(_fields); i++) _layer[$ _fields[i]] = variable_global_get("editor_" + _fields[i]);
+}
+
+// makes layer _layer the active one
+function level_layer_use(_layer)
+{
+    level_layer_store();
+    global.editor_layer = _layer;
+    var _fields = LEVEL_LAYER_FIELDS;
+    var _data   = global.editor_layers[_layer];
+    for (var i = 0; i < array_length(_fields); i++) variable_global_set("editor_" + _fields[i], _data[$ _fields[i]]);
+}
+
+// draws layer _layer's rows _first_row.._last_row, walls / pieces / decorations then TEXT, at _alpha
+// (see level_draw_cells for the rest). only MAIN draws the border. the TEXT piece in cell
+// [_skip_cx, _skip_cy] of the active layer is left out (the editor draws the one being typed itself)
+function level_draw_layer(_layer, _first_row, _last_row, _y_offset, _beat, _x_offset = 0, _skip_movables = false, _alpha = 1, _skip_cx = -1, _skip_cy = -1)
+{
+    var _active = global.editor_layer;
+    if (_layer != _active) { _skip_cx = -1; _skip_cy = -1; }
+    level_layer_use(_layer);
+    level_draw_cells(_first_row, _last_row, _y_offset, _beat, _x_offset, _skip_movables, _layer == EDITOR_LAYER_MAIN, _alpha);
+    draw_set_alpha(_alpha);
+    level_draw_texts(_first_row, _last_row, _y_offset, _beat, _x_offset, _skip_cx, _skip_cy);
+    draw_set_alpha(1);
+    level_layer_use(_active);
+}
+
+// draws the whole level, every layer back to front
+function level_draw_all_layers(_y_offset, _beat, _x_offset = 0)
+{
+    for (var _layer = 0; _layer < EDITOR_LAYER_COUNT; _layer++)
+    {
+        level_draw_layer(_layer, 0, global.editor_rows - 1, _y_offset, _beat, _x_offset);
+    }
+}
+
 // --- saving / loading levels (SAVE, EXPORT and IMPORT in the editor) ---
-// a level file is JSON: the size, every per-cell layer, the groups, the START tile and the brush
-// colours - everything in the editor's globals. EDITOR_SAVE_VERSION is bumped if that ever changes shape
+// a level file is JSON: the size, MAIN's per-cell arrays (at the top, where they've always been),
+// the BACK and FRONT layers (each a struct of the same arrays), the groups, the START tile and the
+// brush colours - everything in the editor's globals. EDITOR_SAVE_VERSION is bumped if that ever
+// changes shape
 
 // the current level (the editor's globals) as a JSON string
 function level_to_json()
 {
+    level_layer_store();
+    var _main = global.editor_layers[EDITOR_LAYER_MAIN];
     return json_stringify({
         version      : EDITOR_SAVE_VERSION,
         cols         : global.editor_cols,
         rows         : global.editor_rows,
-        map          : global.editor_map,
-        interact     : global.editor_interact,
-        deco         : global.editor_deco,
-        text         : global.editor_text,
-        cell_colors  : global.editor_cell_colors,
-        cell_group   : global.editor_cell_group,
+        map          : _main.map,
+        interact     : _main.interact,
+        deco         : _main.deco,
+        text         : _main.text,
+        cell_colors  : _main.cell_colors,
+        cell_group   : _main.cell_group,
+        back         : level_layer_for_json(global.editor_layers[EDITOR_LAYER_BACK]),
+        front        : level_layer_for_json(global.editor_layers[EDITOR_LAYER_FRONT]),
         groups       : global.editor_groups,
         start        : global.editor_start,
         brush_colors : global.editor_colors,
     });
+}
+
+// layer _layer as a fresh struct written out in the same field order every time, so the same level
+// always gives the same JSON (undo and the unsaved-changes * compare it as text)
+function level_layer_for_json(_layer)
+{
+    return { map : _layer.map, interact : _layer.interact, deco : _layer.deco, text : _layer.text,
+             cell_colors : _layer.cell_colors, cell_group : _layer.cell_group };
+}
+
+// true if _layer (from a level file) is a struct with every LEVEL_LAYER_FIELDS array, _cols x _rows
+function level_layer_valid(_layer, _cols, _rows)
+{
+    if (!is_struct(_layer)) return false;
+    var _fields = LEVEL_LAYER_FIELDS;
+    for (var i = 0; i < array_length(_fields); i++)
+    {
+        if (!variable_struct_exists(_layer, _fields[i])) return false;
+        var _grid = _layer[$ _fields[i]];
+        if (!is_array(_grid) || array_length(_grid) != _cols) return false;
+        for (var _cx = 0; _cx < _cols; _cx++)
+        {
+            if (!is_array(_grid[_cx]) || array_length(_grid[_cx]) != _rows) return false;
+        }
+    }
+    return true;
 }
 
 // replaces the current level with the one in _json. returns "" on success, otherwise what was
@@ -285,21 +388,40 @@ function level_from_json(_json)
         }
         var _start = _data.start;
         if (!(is_array(_start) && array_length(_start) == 2) && _start != -1) return "damaged level file";
+
+        // BACK / FRONT came in version 2 - older files don't have them, so they start empty
+        var _all_layers = array_create(EDITOR_LAYER_COUNT);
+        _all_layers[EDITOR_LAYER_MAIN] = { map : _data.map, interact : _data.interact, deco : _data.deco, text : _text,
+                                           cell_colors : _data.cell_colors, cell_group : _data.cell_group };
+        var _extra = [[EDITOR_LAYER_BACK, "back"], [EDITOR_LAYER_FRONT, "front"]];
+        for (var i = 0; i < array_length(_extra); i++)
+        {
+            var _index = _extra[i][0];
+            var _key   = _extra[i][1];
+            if (!variable_struct_exists(_data, _key)) { _all_layers[_index] = level_layer_empty(_cols, _rows); continue; }
+            if (!level_layer_valid(_data[$ _key], _cols, _rows)) return "damaged level file";
+            _all_layers[_index] = _data[$ _key];
+        }
     }
     catch (_e) { return "damaged level file"; }
 
-    global.editor_cols        = _cols;
-    global.editor_rows        = _rows;
-    global.editor_map         = _data.map;
-    global.editor_interact    = _data.interact;
-    global.editor_deco        = _data.deco;
-    global.editor_text        = _text;
-    global.editor_cell_colors = _data.cell_colors;
-    global.editor_cell_group  = _data.cell_group;
-    global.editor_groups      = _data.groups;
-    global.editor_start       = _data.start;
-    global.editor_colors      = _data.brush_colors;
+    global.editor_cols   = _cols;
+    global.editor_rows   = _rows;
+    global.editor_groups = _data.groups;
+    global.editor_start  = _data.start;
+    global.editor_colors = _data.brush_colors;
+    level_layers_set(_all_layers);
     return "";
+}
+
+// makes _layers (one struct per layer, see level_layer_empty) the level's layers, MAIN active
+function level_layers_set(_layers)
+{
+    global.editor_layers = _layers;
+    global.editor_layer  = EDITOR_LAYER_MAIN;
+    var _fields = LEVEL_LAYER_FIELDS;
+    var _main   = _layers[EDITOR_LAYER_MAIN];
+    for (var i = 0; i < array_length(_fields); i++) variable_global_set("editor_" + _fields[i], _main[$ _fields[i]]);
 }
 
 // writes the current level to _path. returns true if it worked
@@ -329,7 +451,7 @@ function level_load_file(_path)
 // just while it's loaded or drawn, then the editor's own level is put straight back
 
 // the globals that make up a level
-#macro LEVEL_GLOBAL_NAMES ["editor_cols", "editor_rows", "editor_map", "editor_interact", "editor_deco", "editor_text", "editor_cell_colors", "editor_cell_group", "editor_groups", "editor_start", "editor_colors"]
+#macro LEVEL_GLOBAL_NAMES ["editor_cols", "editor_rows", "editor_map", "editor_interact", "editor_deco", "editor_text", "editor_cell_colors", "editor_cell_group", "editor_layers", "editor_layer", "editor_groups", "editor_start", "editor_colors"]
 
 // the level in the globals right now, as a struct (only the globals that exist yet)
 function level_globals_get()
@@ -366,8 +488,7 @@ function level_draw_separate(_level, _x, _y, _beat = 0)
 {
     var _editor = level_globals_get();
     level_globals_set(_level);
-    level_draw_cells(0, global.editor_rows - 1, _y, _beat, _x);
-    level_draw_texts(0, global.editor_rows - 1, _y, _beat, _x);
+    level_draw_all_layers(_y, _beat, _x);
     level_globals_set(_editor);
 }
 
@@ -379,21 +500,18 @@ function level_new()
     global.editor_cols = _cols;
     global.editor_rows = _rows;
 
-    // one array per column for each per-cell layer, all empty (-1):
-    //   editor_map         - wall tile index (see o_editor)
-    //   editor_interact    - conveyor direction (0 right, 1 up, 2 left, 3 down)
-    //   editor_deco        - index into EDITOR_DECO_TILES
-    //   editor_text        - a TEXT piece's string
-    //   editor_cell_colors - each piece's own colour set
-    //   editor_cell_group  - index into editor_groups if the piece is in a group. a grouped piece
-    //                        uses its group's colours instead of its own
-    var _layers = ["editor_map", "editor_interact", "editor_deco", "editor_text", "editor_cell_colors", "editor_cell_group"];
-    for (var i = 0; i < array_length(_layers); i++)
-    {
-        var _layer = array_create(_cols);
-        for (var _cx = 0; _cx < _cols; _cx++) _layer[_cx] = array_create(_rows, -1);
-        variable_global_set(_layers[i], _layer);
-    }
+    // every layer (BACK / MAIN / FRONT) has one array per column for each of these, all empty (-1).
+    // the active layer's are also the plain globals, global.editor_map etc (see level_layer_use):
+    //   map         - wall tile index (see o_editor)
+    //   interact    - conveyor direction (0 right, 1 up, 2 left, 3 down) or EDITOR_PIECE_* (MAIN only)
+    //   deco        - index into EDITOR_DECO_TILES
+    //   text        - a TEXT piece's string
+    //   cell_colors - each piece's own colour set
+    //   cell_group  - index into editor_groups if the piece is in a group. a grouped piece
+    //                 uses its group's colours instead of its own
+    var _layers = array_create(EDITOR_LAYER_COUNT);
+    for (var i = 0; i < EDITOR_LAYER_COUNT; i++) _layers[i] = level_layer_empty(_cols, _rows);
+    level_layers_set(_layers);
 
     global.editor_groups = [];                     // one { name, colors } struct per group
     global.editor_start  = -1;                     // [cx, cy] of the START tile, or -1

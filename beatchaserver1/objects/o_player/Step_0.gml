@@ -77,6 +77,7 @@ if (global.beat_new && !finished)
                 _box.move_from_y = _box.move_to_y;
                 _box.move_to_x   = box_target_x;
                 _box.move_to_y   = box_target_y;
+                achievement_unlock("heavy_lifting");
             }
         }
 
@@ -89,6 +90,7 @@ if (global.beat_new && !finished)
             {
                 keys--;
                 instance_destroy(_door);
+                achievement_unlock("unlocked");
             }
             else _blocked = true;
         }
@@ -134,6 +136,7 @@ if (global.beat_new && !finished)
                 dir_x = 0;
                 dir_y = 0;
                 instance_create_depth(0, 0, LEVEL_COMPLETE_DEPTH, o_level_complete);
+                if (room != rm_playtest) level_complete_current(); // marks it cleared (see scr_profile.gml)
                 break;
             }
 
@@ -153,6 +156,8 @@ if (global.beat_new && !finished)
     // back to the last checkpoint, instantly and facing nowhere until the next key press
     if (_dead)
     {
+        achievement_unlock("ouch");
+
         move_from_x = spawn_x;
         move_from_y = spawn_y;
         move_to_x   = spawn_x;

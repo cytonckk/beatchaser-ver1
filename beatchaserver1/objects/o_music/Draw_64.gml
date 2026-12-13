@@ -1,6 +1,9 @@
 // --- beat indicator HUD (top-left of the screen, drawn on the GUI layer so it always sits on top) ---
 // one slot per beat in the measure. the slot for the current beat shows its number sprite and
 // pulses bigger, shrinking back to normal size over the course of the beat; the rest show the empty sprite.
+// the BEAT COUNTER setting turns it off
+if (!save_get().beat_hud) exit;
+
 var _size = TILESET_TILE_SIZE;
 var _top  = (BEAT_HUD_TILE_ROW - 1) * _size;
 

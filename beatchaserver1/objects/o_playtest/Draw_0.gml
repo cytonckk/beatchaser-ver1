@@ -1,10 +1,11 @@
-// the level, behind the player (whose depth is -y). drawn through the "tiles" layer's pulse
-// surface so the walls flash on the beat like rm_game's (see scr_tiles_pulse.gml). every piece
-// uses its colours for the current beat of the measure
+// the level's BACK and MAIN layers, behind the player (whose depth is -y) - FRONT goes over it, in
+// the Draw End event. drawn through the "tiles" layer's pulse surface so the walls flash on the
+// beat like rm_game's (see scr_tiles_pulse.gml). every piece uses its colours for the current beat
+// of the measure, TEXT is in the pixel font on the same grid as the tiles
 scr_tiles_pulse_begin();
 var _beat = global.beat_in_measure - 1;
-level_draw_cells(0, global.editor_rows - 1, 0, _beat, 0, true);
-level_draw_texts(0, global.editor_rows - 1, 0, _beat); // pixel font, on the same grid as the tiles
+level_draw_layer(EDITOR_LAYER_BACK, 0, global.editor_rows - 1, 0, _beat);
+level_draw_layer(EDITOR_LAYER_MAIN, 0, global.editor_rows - 1, 0, _beat, 0, true);
 
 // doors, keys and crates come and go / move, so they're drawn where their objects are now: an
 // opened door or picked-up key is gone, a crate is wherever it's been pushed (mid-slide included)

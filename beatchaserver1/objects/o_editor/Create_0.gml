@@ -2,7 +2,8 @@
 // shortcuts: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo / redo, Ctrl+S saves, 1-9 pick from the palette
 // page, hold the middle mouse button and drag to pan around, middle click (no drag) picks up the
 // piece under the mouse (and its colours) as the brush, Delete /
-// Backspace deletes the selection, R rotates, Q / E switch tabs, Z switches mode, P plays.
+// Backspace deletes the selection, R rotates, Q / E switch tabs, Z switches mode, L / shift+L switch
+// layer, P plays.
 // laid out like Geometry Dash's editor: the map sits in the middle (black around it) and scrolls
 // (mouse wheel / W S / the arrow keys up and down, shift + wheel / A D / left right sideways, or
 // drag with the middle mouse button held - the camera can go a little past the map's edges). the W / H arrows top right resize it (BUILD mode). round
@@ -20,7 +21,11 @@
 // a cell holds one piece - a wall, an interactable (conveyor belt, spike, door, key, crate or the START tile),
 // a decoration or a TEXT piece (the last DECO item: click a cell and type, ENTER puts it down. it's
 // drawn centred on its cell in its OL colour; double-click one in EDIT mode to change it) - or nothing.
-// placing a piece replaces whatever was there.
+// placing a piece replaces whatever was there - on the layer being edited. there are 3 stacked
+// layers (EDITOR_LAYER_* in scr_config.gml), picked with < BACK / MAIN / FRONT > above the BEAT
+// picker or L / shift+L: MAIN is the gameplay one, BACK and FRONT are decoration drawn behind /
+// in front of it (walls there have no collision, and INTERACT pieces only go on MAIN). while
+// editing BACK or FRONT the other layers are drawn faint.
 // every piece has its own outline/base 1/base 2/base 3 colours - one set for each of the 4 beats
 // of the measure, which the playtest swaps between on the beat. the BEAT picker (right panel)
 // picks which beat's colours the picker edits (and the map shows); ALL edits every
@@ -75,6 +80,13 @@ if (!variable_global_exists("editor_level_ready"))
         global.editor_level_name = level_free_name();
     }
     global.editor_saved_json = level_to_json(); // what's on disk, to spot unsaved changes
+}
+
+// back from a playtest (which needs MAIN active): carry on with the layer that was being edited
+if (variable_global_exists("editor_resume_layer") && global.editor_resume_layer >= 0)
+{
+    level_layer_use(global.editor_resume_layer);
+    global.editor_resume_layer = -1;
 }
 
 interact_columns = sprite_get_width(EDITOR_INTERACT_TILESET) div EDITOR_TILE_SIZE;
@@ -329,6 +341,29 @@ btn_beat_all    = { x : panel_x,      y : beat_y, w : 18, h : 14 };
 btn_beat_prev   = { x : panel_x + 22, y : beat_y, w : 9,  h : 14 };
 btn_beat_next   = { x : panel_right - 9, y : beat_y, w : 9, h : 14 };
 
+// just above it, in every mode: the layer picker, < BACK / MAIN / FRONT > (L / shift+L step through
+// them too). painting, selecting and moving all happen on the active layer - see EDITOR_LAYER_* in
+// scr_config.gml and the layer functions in scr_level.gml
+layer_pick_y         = beat_y - 21;
+btn_layer_prev  = { x : panel_x,         y : layer_pick_y, w : 9, h : 12 };
+btn_layer_next  = { x : panel_right - 9, y : layer_pick_y, w : 9, h : 12 };
+
+// makes layer _layer the one being edited. the selection is per layer, so it's dropped
+set_layer = function(_layer)
+{
+    if (_layer == global.editor_layer) return;
+    level_layer_use(_layer);
+    select_clear();
+    box_dragging = false;
+    stroke       = 0;
+};
+
+// only MAIN takes INTERACT pieces and the START tile (they're gameplay)
+layer_allows_interact = function()
+{
+    return global.editor_layer == EDITOR_LAYER_MAIN;
+};
+
 // level size (BUILD mode), at the top of the right panel: W < n > and H < n >
 size_y          = 4;
 btn_cols_less   = { x : panel_x + 12,     y : size_y + 10, w : 9, h : 12 };
@@ -336,14 +371,14 @@ btn_cols_more   = { x : panel_right - 9,  y : size_y + 10, w : 9, h : 12 };
 btn_rows_less   = { x : panel_x + 12,     y : size_y + 26, w : 9, h : 12 };
 btn_rows_more   = { x : panel_right - 9,  y : size_y + 26, w : 9, h : 12 };
 
-// edit panel (SELECT mode), above the BEAT picker: DESELECT / UNGROUP / NEW GROUP, then the group list
+// edit panel (SELECT mode), above the layer picker: DESELECT / UNGROUP / NEW GROUP, then the group list
 btn_deselect    = { x : panel_x, y : 4,  w : panel_w, h : 14 };
 btn_ungroup     = { x : panel_x, y : 20, w : panel_w, h : 14 };
 btn_new_group   = { x : panel_x, y : 36, w : panel_w, h : 14 };
 groups_y        = 54;            // "GROUPS" header
 list_y          = groups_y + 10; // first group row
 list_row_h      = 10;
-list_rows       = (beat_y - 14 - list_y) div list_row_h; // group rows visible at once
+list_rows       = (layer_pick_y - 4 - list_y) div list_row_h; // group rows visible at once
 list_scroll     = 0;   // index of the first group row shown
 
 hover_cx = -1;
@@ -389,20 +424,27 @@ resize_level = function(_cols, _rows)
 
     var _old_cols = global.editor_cols;
     var _old_rows = global.editor_rows;
-    var _layers   = ["editor_map", "editor_interact", "editor_deco", "editor_text", "editor_cell_colors", "editor_cell_group"];
+    var _fields   = LEVEL_LAYER_FIELDS;
+    var _active   = global.editor_layer;
 
-    for (var i = 0; i < array_length(_layers); i++)
+    // every layer, each made active in turn so its arrays are the plain globals
+    for (var _layer = 0; _layer < EDITOR_LAYER_COUNT; _layer++)
     {
-        var _old = variable_global_get(_layers[i]);
-        var _new = array_create(_cols);
-        for (var _cx = 0; _cx < _cols; _cx++)
+        level_layer_use(_layer);
+        for (var i = 0; i < array_length(_fields); i++)
         {
-            _new[_cx] = array_create(_rows, -1);
-            if (_cx == 0 || _cx >= _cols - 1 || _cx >= _old_cols - 1) continue;
-            for (var _cy = 1; _cy < min(_rows - 1, _old_rows - 1); _cy++) _new[_cx][_cy] = _old[_cx][_cy];
+            var _old = variable_global_get("editor_" + _fields[i]);
+            var _new = array_create(_cols);
+            for (var _cx = 0; _cx < _cols; _cx++)
+            {
+                _new[_cx] = array_create(_rows, -1);
+                if (_cx == 0 || _cx >= _cols - 1 || _cx >= _old_cols - 1) continue;
+                for (var _cy = 1; _cy < min(_rows - 1, _old_rows - 1); _cy++) _new[_cx][_cy] = _old[_cx][_cy];
+            }
+            variable_global_set("editor_" + _fields[i], _new);
         }
-        variable_global_set(_layers[i], _new);
     }
+    level_layer_use(_active); // also stores the last layer's new arrays
 
     global.editor_cols = _cols;
     global.editor_rows = _rows;
@@ -420,11 +462,16 @@ resize_level = function(_cols, _rows)
     sel_primary  = [-1, -1];
     box_dragging = false;
 
-    // walls along the old edge may have lost neighbours
-    for (var _cx = 0; _cx < _cols; _cx++)
+    // walls along the old edge may have lost neighbours, on every layer
+    for (var _layer = 0; _layer < EDITOR_LAYER_COUNT; _layer++)
     {
-        for (var _cy = 0; _cy < _rows; _cy++) autotile_cell(_cx, _cy);
+        level_layer_use(_layer);
+        for (var _cx = 0; _cx < _cols; _cx++)
+        {
+            for (var _cy = 0; _cy < _rows; _cy++) autotile_cell(_cx, _cy);
+        }
     }
+    level_layer_use(_active);
     update_map_layout();
 };
 
@@ -774,9 +821,11 @@ color_to_hex = function(_c)
     return _out;
 };
 
+// the START tile is on MAIN, so on BACK / FRONT a cell never counts as holding it (painting there
+// mustn't remove it)
 is_start_at = function(_cx, _cy)
 {
-    return is_array(global.editor_start) && global.editor_start[0] == _cx && global.editor_start[1] == _cy;
+    return global.editor_layer == EDITOR_LAYER_MAIN && is_array(global.editor_start) && global.editor_start[0] == _cx && global.editor_start[1] == _cy;
 };
 
 // moves the START tile to the cell, replacing whatever is there
@@ -798,6 +847,9 @@ start_playtest = function()
     }
     global.editor_scroll_x = scroll_x;
     global.editor_scroll_y = scroll_y;
+    // the playtest builds MAIN, so make it the active layer - and come back to this one afterwards
+    global.editor_resume_layer = global.editor_layer;
+    level_layer_use(EDITOR_LAYER_MAIN);
     // rm_playtest is as big as the level, so its camera stops at the level's edges
     room_set_width(rm_playtest, global.editor_cols * EDITOR_TILE_SIZE);
     room_set_height(rm_playtest, global.editor_rows * EDITOR_TILE_SIZE);
@@ -851,7 +903,9 @@ history_check = function()
 // it pointed at may be gone or the level a different size
 history_restore = function(_json)
 {
+    var _layer = global.editor_layer;
     level_from_json(_json);
+    level_layer_use(_layer); // loading always starts on MAIN - stay on the layer being edited
     global.editor_history_base = _json;
     sel = array_create(global.editor_cols);
     for (var _cx = 0; _cx < global.editor_cols; _cx++) sel[_cx] = array_create(global.editor_rows, false);

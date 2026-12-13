@@ -163,6 +163,13 @@ if (_pressed)
     if (rect_hit(_mx, _my, btn_beat_next)) edit_beat = (edit_beat + 1) mod BEATS_PER_MEASURE;
 }
 
+// --- layer picker: < BACK / MAIN / FRONT >, or L / shift+L ---
+var _layer_step = 0;
+if (_pressed && rect_hit(_mx, _my, btn_layer_prev)) _layer_step = -1;
+if (_pressed && rect_hit(_mx, _my, btn_layer_next)) _layer_step = 1;
+if (!_ctrl && keyboard_check_pressed(ord("L")))     _layer_step = keyboard_check(vk_shift) ? -1 : 1;
+if (_layer_step != 0) set_layer((global.editor_layer + _layer_step + EDITOR_LAYER_COUNT) mod EDITOR_LAYER_COUNT);
+
 // --- level size (BUILD mode): the W / H arrows, hold shift for 5 at a time ---
 if (_pressed && mode != EDITOR_MODE_SELECT)
 {
@@ -271,8 +278,9 @@ if (mode == EDITOR_MODE_PLACE)
             {
                 case EDITOR_TAB_WALLS:    set_wall(_cx, _cy, selected);         break;
                 case EDITOR_TAB_INTERACT:
-                    if (placing_start) set_start(_cx, _cy);
-                    else               set_interact(_cx, _cy, interact_pick);
+                    if (!layer_allows_interact()) { if (_pressed) show_message_text("INTERACT pieces and START only go on the MAIN layer"); }
+                    else if (placing_start) set_start(_cx, _cy);
+                    else                    set_interact(_cx, _cy, interact_pick);
                     break;
                 case EDITOR_TAB_DECO:
                     // TEXT: a click (not a drag) starts typing there - over an existing one, edits it
