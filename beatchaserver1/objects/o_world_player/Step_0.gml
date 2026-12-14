@@ -19,8 +19,9 @@ if (move_t >= 1)
     x = move_to_x;
     y = move_to_y;
 
-    var _hx = (keyboard_check(ord("D")) || keyboard_check(vk_right)) - (keyboard_check(ord("A")) || keyboard_check(vk_left));
-    var _hy = (keyboard_check(ord("S")) || keyboard_check(vk_down))  - (keyboard_check(ord("W")) || keyboard_check(vk_up));
+    // A quick browser tap can begin and end between two frames.
+    var _hx = (map_direction(ord("D"), vk_right) - map_direction(ord("A"), vk_left));
+    var _hy = (map_direction(ord("S"), vk_down) - map_direction(ord("W"), vk_up));
     if (_hx != 0) _hy = 0; // no diagonals
 
     if (_hx != 0 || _hy != 0)

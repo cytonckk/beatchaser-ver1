@@ -76,6 +76,6 @@ if (_confirm && selected != noone)
 
 if (keyboard_check_pressed(vk_escape) || keyboard_check_pressed(vk_backspace))
 {
-    if (room == rm_menu) game_end();
-    else go_room(rm_menu);
+    if (room != rm_menu) go_room(rm_menu);
+    else if (os_browser == browser_not_a_browser) game_end();
 }

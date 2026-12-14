@@ -23,3 +23,9 @@ move_t      = 1;     // 0..1 through the current step, 1 = standing still
 dir_x       = 0;     // facing - down to start with
 dir_y       = 1;
 node_here   = noone; // the o_level_node we're standing on
+
+function map_direction(_key, _arrow)
+{
+    return keyboard_check(_key) || keyboard_check_pressed(_key)
+        || keyboard_check(_arrow) || keyboard_check_pressed(_arrow);
+}
