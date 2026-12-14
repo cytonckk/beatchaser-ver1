@@ -1,3 +1,13 @@
+if (room == rm_level2 && instance_exists(o_player) && !o_player.finished)
+{
+    var _hint = "R  RESET";
+    var _left = display_get_gui_width() - ui_font_width(_hint) - 5;
+    draw_set_color(c_black);
+    draw_rectangle(_left - 3, 1, display_get_gui_width(), 14, false);
+    draw_set_color(c_white);
+    ui_font_draw(_hint, _left, 4, $D6C2BA);
+}
+
 // --- beat indicator HUD (top-left of the screen, drawn on the GUI layer so it always sits on top) ---
 // one slot per beat in the measure. the slot for the current beat shows its number sprite and
 // pulses bigger, shrinking back to normal size over the course of the beat; the rest show the empty sprite.

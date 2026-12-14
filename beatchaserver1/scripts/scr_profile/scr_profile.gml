@@ -5,6 +5,13 @@
 
 #macro SAVE_FILE "save.ini"
 
+// Windows IDE Run and Debug launch Runner.exe. Packaged games use their own executable.
+function profile_persistent()
+{
+    static _enabled = string_lower(filename_name(parameter_string(0))) != "runner.exe";
+    return _enabled;
+}
+
 // how many levels the world has (rm_world's o_level_node instances should be numbered 1..this).
 // used for the profile's "LEVELS x/y" and the CLEAR EVERYTHING achievement
 #macro LEVEL_COUNT 2
@@ -242,6 +249,12 @@ function save_load()
     };
     if (!variable_global_exists("current_level")) global.current_level = undefined;
 
+    if (!profile_persistent())
+    {
+        settings_apply();
+        return;
+    }
+
     ini_open(SAVE_FILE);
     var _s = global.save;
     _s.master_volume = ini_read_real("settings", "master_volume", _s.master_volume);
@@ -267,6 +280,7 @@ function save_load()
 
 function save_write()
 {
+    if (!profile_persistent()) return;
     var _s = save_get();
     ini_open(SAVE_FILE);
     ini_write_real("settings", "master_volume", _s.master_volume);

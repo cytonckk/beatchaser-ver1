@@ -383,8 +383,9 @@ function ease_out_sine(t)
 // --- menu background (see o_menu) ---
 // a level drawn darkened behind the menu buttons. it's an ordinary level file (an included file, in
 // the project's datafiles folder), so to change it: IMPORT it in the editor, edit it, then EXPORT it
-// back over datafiles/menu_background.json. it's centred on the screen - 16x9 cells fills it exactly
+// back over datafiles/menu_background.json. the view travels across the map at native tile size
 #macro MENU_BG_FILE   "menu_background.json"
+#macro MENU_BG_PAN_SECONDS 24
 #macro MENU_BG_DARKEN 0.65 // how much black goes over it (0 = full brightness, 1 = hidden)
 
 // --- level editor saving (SAVE / LEVELS / EXPORT / IMPORT, see o_editor and the end of scr_level.gml) ---
@@ -399,3 +400,19 @@ function ease_out_sine(t)
 #macro EDITOR_LIST_CONFIRM_MS 3000             // how long "SURE?" (delete) / "click again" (unsaved changes) waits
 #macro EDITOR_SAVE_VERSION 2 // 2: BACK / FRONT layers (version 1 files open with them empty)
 #macro EDITOR_FILE_FILTER  "Beatchaser level|*.json"
+
+// Check logical cells, since the sprites are still easing between beats.
+function on_plate(_px, _py)
+{
+    return instance_position(_px + GRID_SIZE / 2, _py + GRID_SIZE / 2, o_plate) != noone;
+}
+
+function box_can_enter(_px, _py)
+{
+    var _cx = _px + GRID_SIZE / 2;
+    var _cy = _py + GRID_SIZE / 2;
+    return box_at(_px, _py) == noone
+        && instance_position(_cx, _cy, o_hitbox) == noone
+        && instance_position(_cx, _cy, o_door) == noone
+        && instance_position(_cx, _cy, o_gate) == noone;
+}

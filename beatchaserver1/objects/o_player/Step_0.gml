@@ -6,6 +6,24 @@ if (keyboard_check_pressed(vk_escape)
     exit;
 }
 
+// A docked crate stays put. Retry loose crates from the last checkpoint.
+if (room == rm_level2 && !finished && keyboard_check_pressed(ord("R")))
+{
+    with (o_box)
+    {
+        if (!on_plate(move_to_x, move_to_y))
+        {
+            x = xstart; move_from_x = x; move_to_x = x;
+            y = ystart; move_from_y = y; move_to_y = y;
+        }
+    }
+    x = spawn_x; move_from_x = x; move_to_x = x;
+    y = spawn_y; move_from_y = y; move_to_y = y;
+    dir_x = 0;
+    dir_y = 0;
+    exit;
+}
+
 // --- heading: pressing a direction updates it immediately (the premove), and it
 // keeps being used every beat after that -- no need to hold or re-press the key ---
 if (keyboard_check_pressed(ord("A")) || keyboard_check_pressed(vk_left))  { dir_x = -1; dir_y =  0; }
@@ -21,14 +39,25 @@ if (global.beat_new && !finished)
     move_from_x = move_to_x;
     move_from_y = move_to_y;
 
-    // boxes don't move on their own, so re-anchor every one of them here too. anything that
-    // doesn't get pushed below is left with move_from == move_to and sits dead still; without
-    // this, a box that was pushed once would keep replaying its old slide-and-bounce forever,
-    // every beat, since nothing else ever closes the gap between its move_from and move_to
+    // Resolve freight before the player so we can follow a departing crate.
     with (o_box)
     {
         move_from_x = move_to_x;
         move_from_y = move_to_y;
+        if (room == rm_level2)
+        {
+            var _track = instance_position(move_to_x + GRID_SIZE / 2, move_to_y + GRID_SIZE / 2, o_conveyor);
+            if (_track != noone)
+            {
+                var _bx = move_to_x + _track.push_x * GRID_SIZE;
+                var _by = move_to_y + _track.push_y * GRID_SIZE;
+                if ((_bx != other.move_to_x || _by != other.move_to_y) && box_can_enter(_bx, _by))
+                {
+                    move_to_x = _bx;
+                    move_to_y = _by;
+                }
+            }
+        }
     }
 
     // the steps we take this beat, in order. a conveyor belt under us always goes first, then
@@ -52,6 +81,8 @@ if (global.beat_new && !finished)
         var target_y = move_to_y + move_y * GRID_SIZE;
 
         var _blocked = place_meeting(target_x, target_y, o_hitbox);
+        var _gate = instance_position(target_x + GRID_SIZE / 2, target_y + GRID_SIZE / 2, o_gate);
+        if (_gate != noone && !_gate.unlocked) _blocked = true;
 
         // a pushable box ahead: shove it one more cell the same way we're moving. if that
         // cell is a wall, another box, or a door, the box (and we) stop here instead. looked up
@@ -63,9 +94,12 @@ if (global.beat_new && !finished)
             var box_target_x = _box.move_to_x + move_x * GRID_SIZE;
             var box_target_y = _box.move_to_y + move_y * GRID_SIZE;
 
-            var _box_blocked = place_meeting(box_target_x, box_target_y, o_hitbox)
-                || (box_at(box_target_x, box_target_y) != noone)
-                || (instance_position(box_target_x + GRID_SIZE / 2, box_target_y + GRID_SIZE / 2, o_door) != noone);
+            // Magnetic plates lock the cargo, even if the player keeps walking.
+            // A following rider cannot shove a crate twice on the same belt beat.
+            var _in_transit = _box.move_from_x != target_x || _box.move_from_y != target_y;
+            var _box_blocked = on_plate(target_x, target_y)
+                || (room == rm_level2 && _in_transit)
+                || !box_can_enter(box_target_x, box_target_y);
 
             if (_box_blocked)
             {
